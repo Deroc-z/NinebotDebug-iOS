@@ -934,11 +934,25 @@ extension TftWiFiOtaTransferTests {
     }
 
     #if THEME_STORE && !NTM_LOCAL
-    func testMarket8TFTsSendAllOriginalBytesWithPartialAndFullFinalPackets() async throws {
+    // Exercise a full last packet even when neither bundled image is 128-byte aligned.
+    func testFullFinalPacketAtAWindowBoundary() async throws {
+        let data = Reference.firmware(count: 256 * 128)
+        let receiver = OriginalBINReceiver(data)
+        do {
+            try await TftWiFiOTAClient.transfer(firmware: data, connection: receiver)
+            XCTFail("传输应止于校验请求")
+        } catch OriginalBINReceiver.End.atVerify {}
+        XCTAssertEqual(receiver.writes, 256)
+        XCTAssertEqual(receiver.acks, 2)
+        XCTAssertEqual(receiver.tail, 128)
+        XCTAssertEqual(receiver.received, data)
+    }
+
+    func testMarket8TFTsSendAllOriginalBytesWithPartialFinalPackets() async throws {
         try await checkMMAX2BIN(.mmax2TftMarket8_257, asset: FirmwareCatalog.mmax2TftMarket8_257,
-                                writes: 31_908, tail: 128)
+                                writes: 31_916, tail: 120)
         try await checkMMAX2BIN(.mmax2TftMarket8_262, asset: FirmwareCatalog.mmax2TftMarket8_262,
-                                writes: 31_627, tail: 32)
+                                writes: 31_633, tail: 48)
     }
     #endif
 

@@ -43,9 +43,16 @@ extension NTMFile {
 
     var scenes: Scenes { Scenes(data) }
 
-    /// Only these exact revisions depend on the new renderer. File names and
-    /// community metadata can change independently of the actual program.
-    static let market2Digests: Set<String> = [
+    // MKT1 rejects these originals at COMMIT. The MKT2 handshake does not
+    // identify the renderer revision, so keep the firmware advice visible.
+    static let build137Market2Digests: Set<String> = [
+        "e1b953c91f12ff22ef2df563665217918dcf1dc5671aadb7b42af33eb84bf05c", // asuka_eva
+        "80c1d22d25280afc7a2347616d8b34ff9ccdfe9e8027f446e04c73ef5938a94f", // ktm
+        "b3f0fc9a6b72683dc3ab61d7da03d816abf9eba7c36b3189aaad21b123581692", // interstellar_os_10
+    ]
+
+    /// File names and community metadata can change independently of the actual program.
+    static let market2Digests: Set<String> = build137Market2Digests.union([
         "6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868", // xiaomi_os
         "6c7fb59516074534d0b3b14eaca3068e937c5e8960c2eaea07be3344538711ac", // event_horizon
         "1ce1e802e5daa19d5df0bfbd476d4227a0d5798b4eba1dee0f82da47b3bfb6bb", // crimson_glitch
@@ -56,9 +63,19 @@ extension NTMFile {
         "0c99ad4e28f1fc13a24c490a4e5d29fbc3b6890e9a62903356a6f277ec361d2e", // horizon_os21_src
         "3371eafc74b3a6b0f22fdf2b818d89f0137cadb74936a126938b0b3bcb4ce1da", // redeye
         "fd9b581711e8310d332a0d23adec082e0036a94a389a403319e97e1c02dc73ca", // ultrazero
-    ]
+    ])
     var requiresMarket2: Bool { Self.market2Digests.contains(sha256Hex(data)) }
     static let market2Reason = "该主题需要 MKT2 商店八槽版。请核对仪表接收端版本，未发送主题。"
+
+    static func build137Notice(for digest: String) -> String? {
+        if build137Market2Digests.contains(digest) {
+            return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"
+        }
+        if digest == "9ead3cb8e1e697910223f1b53563b56e48ec3e6c5437db9c2c81ae144809c989" { // tron_prism_opt
+            return "Build 137 商店版内置的仪表固件改善了此主题的充电页显示。"
+        }
+        return nil
+    }
 
     /// 仅预判 Manual8 在提交时一定会拒绝的主表指令。nil 不代表已通过仪表试绘。
     var manual8Incompatibility: String? { Self.manual8Incompatibility(in: data) }

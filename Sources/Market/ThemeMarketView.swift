@@ -68,7 +68,9 @@ struct ThemeMarketView: View {
                                         Text("投稿").fontWeight(.medium).foregroundStyle(.indigo)
                                     }
                                     Text(row.sizeText)
-                                    if NTMFile.market2Digests.contains(row.sha256) {
+                                    if NTMFile.build137Market2Digests.contains(row.sha256) {
+                                        Text("需新版 MKT2").foregroundStyle(.indigo)
+                                    } else if NTMFile.market2Digests.contains(row.sha256) {
                                         Text("需 MKT2").foregroundStyle(.indigo)
                                     } else if row.bundled != nil {
                                         Text("内置").foregroundStyle(.blue)
@@ -212,15 +214,19 @@ private struct MarketDetail: View {
                     Button { choose(file) } label: {
                         Label("选用此主题", systemImage: "checkmark.circle")
                     }.accessibilityIdentifier("selectMarketTheme")
-                    ThemeSceneSummary(scenes: file.scenes)
-                    if file.requiresMarket2 {
+                    ThemeSceneSummary(scenes: file.scenes, digest: theme.sha256)
+                    let needsMarket2 = NTMFile.market2Digests.contains(theme.sha256)
+                    if needsMarket2 && !NTMFile.build137Market2Digests.contains(theme.sha256) {
                         Label("需要 MKT2 商店八槽版。可在上传页刷新槽位，查看仪表接收端版本。", systemImage: "info.circle")
                             .font(.footnote).foregroundStyle(.secondary)
-                    } else if file.manual8Incompatibility != nil {
+                    } else if !needsMarket2 && file.manual8Incompatibility != nil {
                         Label("支持商店八槽版 MKT1 和 MKT2。", systemImage: "checkmark.circle")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 } else {
+                    if let notice = NTMFile.build137Notice(for: theme.sha256) {
+                        Text(notice).font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button { attempt += 1 } label: {
                         Label("下载并校验", systemImage: "arrow.down.circle")
                     }.accessibilityIdentifier("downloadMarketTheme")
@@ -277,12 +283,15 @@ private struct MarketDetail: View {
 
 struct ThemeSceneSummary: View {
     let scenes: NTMFile.Scenes
+    let digest: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Label(scenes.description, systemImage: "film")
                 .font(.subheadline.weight(.medium))
-            if scenes.bmwCharge {
+            if let notice = NTMFile.build137Notice(for: digest) {
+                Text(notice).font(.footnote).foregroundStyle(.secondary)
+            } else if scenes.bmwCharge {
                 Text("R7 文件包含主表和开机动画。双圆表充电页和设置样式由对应的 MKT2 RAW 动效固件提供。仅更新 App 不会改变旧仪表的显示。")
                     .font(.footnote).foregroundStyle(.secondary)
             } else if scenes.boot || scenes.charge {

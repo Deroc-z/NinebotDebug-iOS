@@ -88,11 +88,13 @@ struct ThemeUploadView: View {
                     Button { preview = true } label: {
                         Label("预览所选主题", systemImage: "play.rectangle")
                     }.accessibilityIdentifier("previewSelected")
-                    ThemeSceneSummary(scenes: selected.scenes)
-                    if selected.requiresMarket2 && catalog?.market2 != true {
+                    let digest = sha256Hex(selected.data)
+                    let needsMarket2 = NTMFile.market2Digests.contains(digest)
+                    ThemeSceneSummary(scenes: selected.scenes, digest: digest)
+                    if needsMarket2 && !NTMFile.build137Market2Digests.contains(digest) && catalog?.market2 != true {
                         Text("需要 MKT2 商店八槽版。点「刷新主题槽位」可查看接收端版本。")
                             .font(.footnote).foregroundStyle(.secondary)
-                    } else if selected.manual8Incompatibility != nil && catalog?.marketReceiver != true {
+                    } else if !needsMarket2 && selected.manual8Incompatibility != nil && catalog?.marketReceiver != true {
                         Text("需要商店八槽版 MKT1 或 MKT2，上传前会自动核对。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }

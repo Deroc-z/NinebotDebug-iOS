@@ -2,6 +2,41 @@ import XCTest
 @testable import NinebotDebug
 
 final class MarketCompatibilityTests: XCTestCase {
+    func testBuild137ReceiverRequirementMatchesOnlyRejectedOriginals() throws {
+        let rejected: Set<String> = [
+            "e1b953c91f12ff22ef2df563665217918dcf1dc5671aadb7b42af33eb84bf05c", // asuka_eva
+            "80c1d22d25280afc7a2347616d8b34ff9ccdfe9e8027f446e04c73ef5938a94f", // ktm
+            "b3f0fc9a6b72683dc3ab61d7da03d816abf9eba7c36b3189aaad21b123581692", // interstellar_os_10
+        ]
+        XCTAssertEqual(NTMFile.build137Market2Digests, rejected)
+        for digest in rejected {
+            XCTAssertTrue(NTMFile.market2Digests.contains(digest))
+            let note = try XCTUnwrap(NTMFile.build137Notice(for: digest))
+            XCTAssertTrue(note.contains("Build 137"))
+            XCTAssertTrue(note.contains("MKT2"))
+            XCTAssertTrue(note.contains("无法确认具体修订版"))
+            let revised = String(digest.dropLast()) + "0"
+            XCTAssertFalse(NTMFile.market2Digests.contains(revised))
+            XCTAssertNil(NTMFile.build137Notice(for: revised))
+        }
+        let asukaEva02 = "51709bffe665ec2089e5b1d57e1b1e204f9c1992942534668703e595cf6464a1"
+        XCTAssertTrue(NTMFile.market2Digests.contains(asukaEva02))
+        XCTAssertNil(NTMFile.build137Notice(for: asukaEva02))
+    }
+
+    func testMKT1AcceptedOriginalsKeepOptionalChargingAdviceSeparate() throws {
+        let tron = "9ead3cb8e1e697910223f1b53563b56e48ec3e6c5437db9c2c81ae144809c989"
+        XCTAssertFalse(NTMFile.market2Digests.contains(tron))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.build137Notice(for: tron)).contains("充电页"))
+        for digest in [
+            "63e7b2229503a691f2df97bdc8bbe077fd2e7dfe487d55e99c54425c85899de8", // ktm_990
+            "3c1892a1d5e5293984f05145d135c17c290945e5b511d8144bcd2ef41e269267", // eva_r7_sys
+        ] {
+            XCTAssertFalse(NTMFile.market2Digests.contains(digest))
+            XCTAssertNil(NTMFile.build137Notice(for: digest))
+        }
+    }
+
     // 目录中的第一个程序为开机动画。第二个程序 ID 为 1，从指令 1 开始。
     private func programs(mainCount: Int = 1) -> Data {
         var bytes = Data(count: 144 + (mainCount + 1) * 16)
