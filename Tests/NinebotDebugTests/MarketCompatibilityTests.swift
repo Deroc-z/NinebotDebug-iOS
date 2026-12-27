@@ -2,6 +2,27 @@ import XCTest
 @testable import NinebotDebug
 
 final class MarketCompatibilityTests: XCTestCase {
+    func testVorticeSpeedSourceRequiresUpdatedReceiverOnlyForTestedRevision() throws {
+        let vortice = "23e01e9df02c0797884f758d03a3dc650eac266b5e0197df6a046af72909599a"
+        let asuna = "70f757d3e6687dbc96f56ace361eca148474d8e1eca67d0c83c6a1ec5bdd85ae"
+        XCTAssertEqual(NTMFile.build148Market2Digests, [vortice])
+        XCTAssertTrue(NTMFile.market2Digests.contains(vortice))
+        XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(vortice))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: vortice)).contains("Build 148"))
+        XCTAssertNil(NTMFile.marketFirmwareNotice(for: String(vortice.dropLast()) + "0"))
+        XCTAssertTrue(NTMFile.market2Digests.contains(asuna))
+        XCTAssertFalse(NTMFile.revisionSpecificDigests.contains(asuna))
+        let eva = "dc7e2fbd118f2a96d6529ba3f4de33d259a3bc6825dda2a3bf5ff621fbf753d8"
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: eva)).contains("Build 148"))
+        for hash in [
+            "dc7e2fbd118f2a96d6529ba3f4de33d259a3bc6825dda2a3bf5ff621fbf753d8", // eva02_asuka
+            "4dc3459311a68d4bdc81ac96f66927f605e32630ee53d3811dedd4cec4707358", // evaflow
+            "d086aa5136f41bf36262d93f135e5193d258e7ab9b2f36316783547be793feeb", // trip_frost
+        ] {
+            XCTAssertFalse(NTMFile.market2Digests.contains(hash))
+        }
+    }
+
     func testBuild143SpeedFormatsRequireUpdatedMarketReceiver() throws {
         let required: Set<String> = [
             "cc93485903d42bbb7aabf206585e3c6ad33c45f60aca3e29c26de6b88e5e6317", // gt_surge
@@ -12,7 +33,7 @@ final class MarketCompatibilityTests: XCTestCase {
             XCTAssertTrue(NTMFile.market2Digests.contains(hash))
             XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(hash))
             let notice = try XCTUnwrap(NTMFile.marketFirmwareNotice(for: hash))
-            XCTAssertTrue(notice.contains("Build 143 至 147"))
+            XCTAssertTrue(notice.contains("Build 143 至 148"))
             XCTAssertNil(NTMFile.marketFirmwareNotice(for: String(hash.dropLast()) + "0"))
         }
     }

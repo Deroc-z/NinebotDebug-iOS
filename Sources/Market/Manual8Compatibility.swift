@@ -55,10 +55,16 @@ extension NTMFile {
         "cc93485903d42bbb7aabf206585e3c6ad33c45f60aca3e29c26de6b88e5e6317", // gt_surge
         "2ae0834e81de2ed645cb520fe18345a46d9975b30d5dfbdebad1732e9b933995", // pulse_lcd86
     ]
-    static let revisionSpecificDigests = build137Market2Digests.union(build143Market2Digests)
+    // Earlier renderers lose the speed source across two immediate min/max operations.
+    static let build148Market2Digests: Set<String> = [
+        "23e01e9df02c0797884f758d03a3dc650eac266b5e0197df6a046af72909599a", // vortice_v12
+    ]
+    static let revisionSpecificDigests = build137Market2Digests
+        .union(build143Market2Digests).union(build148Market2Digests)
 
     /// File names and community metadata can change independently of the actual program.
     static let market2Digests: Set<String> = revisionSpecificDigests.union([
+        "70f757d3e6687dbc96f56ace361eca148474d8e1eca67d0c83c6a1ec5bdd85ae", // sao_asuna_live
         "6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868", // xiaomi_os
         "6c7fb59516074534d0b3b14eaca3068e937c5e8960c2eaea07be3344538711ac", // event_horizon
         "1ce1e802e5daa19d5df0bfbd476d4227a0d5798b4eba1dee0f82da47b3bfb6bb", // crimson_glitch
@@ -74,8 +80,14 @@ extension NTMFile {
     static let market2Reason = "该主题需要 MKT2 商店八槽版。请核对仪表接收端版本，未发送主题。"
 
     static func marketFirmwareNotice(for digest: String) -> String? {
+        if build148Market2Digests.contains(digest) {
+            return "此版本的 VORTICE V12 需要 Build 148 商店版内置的对应仪表固件或已确认兼容的版本。仅更新 App 无法升级仪表。"
+        }
+        if digest == "dc7e2fbd118f2a96d6529ba3f4de33d259a3bc6825dda2a3bf5ff621fbf753d8" { // eva02_asuka
+            return "建议使用 Build 148 商店版内置的对应仪表固件，避免扫光动画遮挡车速数字。"
+        }
         if build143Market2Digests.contains(digest) {
-            return "请使用 Build 143 至 147 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
+            return "请使用 Build 143 至 148 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
         }
         if build137Market2Digests.contains(digest) {
             return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"

@@ -151,12 +151,24 @@ final class BundledTFTTests: XCTestCase {
         }
     }
 
+    func testBuild147ImportsKeepTheirVersionAndBoardRestrictions() throws {
+        for (version, hash) in [
+            ("2.5.17", "79464a84ef718982592a28217004d42362c61c064481a814802c04edf773412f"),
+            ("2.6.2", "c6cb3f67681bed8a73050f53180764e2a4c8f34a65831868eaf2641c8ba831c3")
+        ] {
+            let label = try XCTUnwrap(FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: true))
+            XCTAssertTrue(label.contains(version) && label.contains("Build 147"))
+            XCTAssertFalse(label.contains("Build 148"))
+            XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: false))
+        }
+    }
+
     func testMarket8KnownHashesAndShopOnlyPackaging() throws {
         let cases: [(FirmwareAsset, String, Int, String)] = [
-            (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW147_Market8_QEMU.bin",
-             4_110_952, "79464a84ef718982592a28217004d42362c61c064481a814802c04edf773412f"),
-            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW147_Market8_QEMU.bin",
-             4_071_976, "c6cb3f67681bed8a73050f53180764e2a4c8f34a65831868eaf2641c8ba831c3")
+            (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW148_Market8_QEMU.bin",
+             4_111_192, "0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a"),
+            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW148_Market8_QEMU.bin",
+             4_072_136, "1b39c1a74a1e16cade256b6060e93fdf498a9790b1d36d577eda161be1882479")
         ]
         for (asset, name, size, hash) in cases {
             XCTAssertEqual(asset.fileName, name)
@@ -164,7 +176,7 @@ final class BundledTFTTests: XCTestCase {
             XCTAssertEqual(asset.size, size)
             XCTAssertTrue(asset.thirdParty)
             XCTAssertTrue(asset.label.contains("八槽主题上传"))
-            XCTAssertTrue(asset.label.contains("Build 147"))
+            XCTAssertTrue(asset.label.contains("Build 148"))
             XCTAssertTrue(asset.label.contains("真彩主表"))
             XCTAssertTrue(asset.label.contains("投屏小窗"))
             XCTAssertEqual(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: true), asset.label)
