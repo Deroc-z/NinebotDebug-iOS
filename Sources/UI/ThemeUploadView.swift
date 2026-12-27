@@ -91,7 +91,7 @@ struct ThemeUploadView: View {
                     let digest = sha256Hex(selected.data)
                     let needsMarket2 = NTMFile.market2Digests.contains(digest)
                     ThemeSceneSummary(scenes: selected.scenes, digest: digest)
-                    if needsMarket2 && !NTMFile.build137Market2Digests.contains(digest) && catalog?.market2 != true {
+                    if needsMarket2 && !NTMFile.revisionSpecificDigests.contains(digest) && catalog?.market2 != true {
                         Text("需要 MKT2 商店八槽版。点「刷新主题槽位」可查看接收端版本。")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else if !needsMarket2 && selected.manual8Incompatibility != nil && catalog?.marketReceiver != true {

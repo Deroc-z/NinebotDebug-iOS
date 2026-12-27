@@ -2,6 +2,20 @@ import XCTest
 @testable import NinebotDebug
 
 final class MarketCompatibilityTests: XCTestCase {
+    func testBuild143SpeedFormatsRequireUpdatedMarketReceiver() throws {
+        let required: Set<String> = [
+            "cc93485903d42bbb7aabf206585e3c6ad33c45f60aca3e29c26de6b88e5e6317", // gt_surge
+            "2ae0834e81de2ed645cb520fe18345a46d9975b30d5dfbdebad1732e9b933995", // pulse_lcd86
+        ]
+        XCTAssertEqual(NTMFile.build143Market2Digests, required)
+        for hash in required {
+            XCTAssertTrue(NTMFile.market2Digests.contains(hash))
+            XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(hash))
+            XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: hash)).contains("Build 143"))
+            XCTAssertNil(NTMFile.marketFirmwareNotice(for: String(hash.dropLast()) + "0"))
+        }
+    }
+
     func testBuild137ReceiverRequirementMatchesOnlyRejectedOriginals() throws {
         let rejected: Set<String> = [
             "e1b953c91f12ff22ef2df563665217918dcf1dc5671aadb7b42af33eb84bf05c", // asuka_eva
@@ -11,29 +25,31 @@ final class MarketCompatibilityTests: XCTestCase {
         XCTAssertEqual(NTMFile.build137Market2Digests, rejected)
         for digest in rejected {
             XCTAssertTrue(NTMFile.market2Digests.contains(digest))
-            let note = try XCTUnwrap(NTMFile.build137Notice(for: digest))
+            let note = try XCTUnwrap(NTMFile.marketFirmwareNotice(for: digest))
             XCTAssertTrue(note.contains("Build 137"))
             XCTAssertTrue(note.contains("MKT2"))
             XCTAssertTrue(note.contains("无法确认具体修订版"))
             let revised = String(digest.dropLast()) + "0"
             XCTAssertFalse(NTMFile.market2Digests.contains(revised))
-            XCTAssertNil(NTMFile.build137Notice(for: revised))
+            XCTAssertNil(NTMFile.marketFirmwareNotice(for: revised))
         }
         let asukaEva02 = "51709bffe665ec2089e5b1d57e1b1e204f9c1992942534668703e595cf6464a1"
         XCTAssertTrue(NTMFile.market2Digests.contains(asukaEva02))
-        XCTAssertNil(NTMFile.build137Notice(for: asukaEva02))
+        XCTAssertNil(NTMFile.marketFirmwareNotice(for: asukaEva02))
     }
 
     func testMKT1AcceptedOriginalsKeepOptionalChargingAdviceSeparate() throws {
         let tron = "9ead3cb8e1e697910223f1b53563b56e48ec3e6c5437db9c2c81ae144809c989"
         XCTAssertFalse(NTMFile.market2Digests.contains(tron))
-        XCTAssertTrue(try XCTUnwrap(NTMFile.build137Notice(for: tron)).contains("充电页"))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: tron)).contains("充电页"))
         for digest in [
+            "37b25f3001e2779dfd0d79e8233ebe4eae660501e239765aeafb8a079d6d11ff", // feiduduniu
+            "e2a82b7f2c81589dd222faacb615f171ecee420e07d29c107f83072dbba4d2bb", // holo_grid
             "63e7b2229503a691f2df97bdc8bbe077fd2e7dfe487d55e99c54425c85899de8", // ktm_990
             "3c1892a1d5e5293984f05145d135c17c290945e5b511d8144bcd2ef41e269267", // eva_r7_sys
         ] {
             XCTAssertFalse(NTMFile.market2Digests.contains(digest))
-            XCTAssertNil(NTMFile.build137Notice(for: digest))
+            XCTAssertNil(NTMFile.marketFirmwareNotice(for: digest))
         }
     }
 

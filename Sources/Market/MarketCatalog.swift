@@ -16,8 +16,27 @@ enum MarketSource: CaseIterable, Sendable {
     }
 }
 
+private let marketSourceKey = CodingUserInfoKey(rawValue: "marketSource")!
+
 struct MarketTheme: Decodable, Identifiable, Sendable {
-    let id, name, author, description, version: String
+    // Only the submissions feed uses an explicit null for an empty description.
+    // A missing field or a different JSON type still fails decoding.
+    @propertyWrapper struct SubmissionDescription: Decodable, Sendable {
+        let wrappedValue: String
+        init(wrappedValue: String) { self.wrappedValue = wrappedValue }
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if value.decodeNil(), decoder.userInfo[marketSourceKey] as? MarketSource == .submissions {
+                wrappedValue = ""
+            } else {
+                wrappedValue = try value.decode(String.self)
+            }
+        }
+    }
+
+    let id, name, author: String
+    @SubmissionDescription var description: String
+    let version: String
     let size: Int
     let sha256, crc32, preview, download, firmware, license: String
 
@@ -108,7 +127,9 @@ struct MarketCatalog: Decodable, Sendable {
     ]
 
     static func decode(_ data: Data, source: MarketSource = .repository) throws -> [MarketTheme] {
-        let index = try JSONDecoder().decode(Self.self, from: data)
+        let decoder = JSONDecoder()
+        decoder.userInfo[marketSourceKey] = source
+        let index = try decoder.decode(Self.self, from: data)
         let invalid = NTMFile.Failure("主题目录格式不正确。")
         guard index.version == 1, index.themes.count <= 512 else { throw invalid }
         var ids = Set<String>()

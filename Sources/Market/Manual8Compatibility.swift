@@ -51,8 +51,14 @@ extension NTMFile {
         "b3f0fc9a6b72683dc3ab61d7da03d816abf9eba7c36b3189aaad21b123581692", // interstellar_os_10
     ]
 
+    static let build143Market2Digests: Set<String> = [
+        "cc93485903d42bbb7aabf206585e3c6ad33c45f60aca3e29c26de6b88e5e6317", // gt_surge
+        "2ae0834e81de2ed645cb520fe18345a46d9975b30d5dfbdebad1732e9b933995", // pulse_lcd86
+    ]
+    static let revisionSpecificDigests = build137Market2Digests.union(build143Market2Digests)
+
     /// File names and community metadata can change independently of the actual program.
-    static let market2Digests: Set<String> = build137Market2Digests.union([
+    static let market2Digests: Set<String> = revisionSpecificDigests.union([
         "6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868", // xiaomi_os
         "6c7fb59516074534d0b3b14eaca3068e937c5e8960c2eaea07be3344538711ac", // event_horizon
         "1ce1e802e5daa19d5df0bfbd476d4227a0d5798b4eba1dee0f82da47b3bfb6bb", // crimson_glitch
@@ -67,7 +73,10 @@ extension NTMFile {
     var requiresMarket2: Bool { Self.market2Digests.contains(sha256Hex(data)) }
     static let market2Reason = "该主题需要 MKT2 商店八槽版。请核对仪表接收端版本，未发送主题。"
 
-    static func build137Notice(for digest: String) -> String? {
+    static func marketFirmwareNotice(for digest: String) -> String? {
+        if build143Market2Digests.contains(digest) {
+            return "请使用 Build 143 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
+        }
         if build137Market2Digests.contains(digest) {
             return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"
         }

@@ -106,6 +106,37 @@ final class MarketCommunityTests: XCTestCase {
         }
     }
 
+    func testCommunityKeepsSubmissionsWithExplicitNullDescriptions() throws {
+        let ids = ["feiduduniu", "gt_surge", "holo_grid", "pulse_lcd86"]
+        var rows = try ids.map(contribution)
+        rows[0]["description"] = "A"
+        rows[1]["description"] = NSNull()
+        rows[2]["description"] = "B"
+        rows[3]["description"] = NSNull()
+        let data = try catalog(rows)
+        let entries = try MarketCatalog.decode(data, source: .submissions)
+        XCTAssertEqual(entries.map(\.id), ids)
+        XCTAssertEqual(entries.map(\.description), ["A", "", "B", ""])
+        XCTAssertTrue(entries.allSatisfy { $0.source == .submissions && $0.valid })
+        XCTAssertThrowsError(try MarketCatalog.decode(data))
+    }
+
+    func testNullDescriptionDoesNotRelaxOtherCommunityChecks() throws {
+        var row = try contribution()
+        row["description"] = nil
+        XCTAssertThrowsError(try MarketCatalog.decode(catalog([row]), source: .submissions))
+        for invalid: Any in [false, 1, ["text"], String(repeating: "x", count: 2049)] {
+            row["description"] = invalid
+            XCTAssertThrowsError(try MarketCatalog.decode(catalog([row]), source: .submissions))
+        }
+        row["description"] = NSNull()
+        for (key, value) in ["author": NSNull(), "sha256": "bad", "download": "../other.ntm"] as [String: Any] {
+            var bad = row
+            bad[key] = value
+            XCTAssertThrowsError(try MarketCatalog.decode(catalog([bad]), source: .submissions))
+        }
+    }
+
     func testInvalidRowsIsolatedOnlyForCommunityAndInvalidIndexRejected() throws {
         var bad = try contribution()
         bad["download"] = "../other.ntm"
