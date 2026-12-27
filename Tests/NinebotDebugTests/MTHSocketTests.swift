@@ -100,6 +100,31 @@ final class MTHSocketTests: XCTestCase {
         XCTAssertThrowsError(try socket.exchange(hello, timeout: 0.1))
     }
 
+    func testUDPFlashOperationsAreNeverReplayedAfterLostReply() async throws {
+        let header = request
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for op: UInt8 in [18, 32, 33, 48] {
+                group.addTask {
+                    let server = try LocalPeer(.udp)
+                    let socket = try MTHSocket(loopbackPort: server.port, transport: .udp)
+                    var packet = header
+                    packet[5] = op
+                    packet[6] = 1
+                    let payload = packet
+                    let pending = Task.detached { try socket.exchange(payload, timeout: 3.1) }
+                    defer { pending.cancel() }
+                    XCTAssertEqual(try server.receiveDatagram(), payload)
+                    do {
+                        _ = try await pending.value
+                        XCTFail("Expected no response")
+                    } catch MTHSocket.Failure.timeout {}
+                    XCTAssertFalse(server.hasInput(milliseconds: 50), "Replayed op \(op)")
+                }
+            }
+            try await group.waitForAll()
+        }
+    }
+
     func testCancelDuringUDPCommitWait() async throws {
         let server = try LocalPeer(.udp)
         let socket = try MTHSocket(loopbackPort: server.port, transport: .udp)
@@ -122,7 +147,7 @@ final class MTHSocketTests: XCTestCase {
 }
 
 /// Fixtures bind only to 127.0.0.1 and use ephemeral ports.
-private final class LocalPeer {
+final class LocalPeer {
     enum Failure: Error { case socket }
     private var fd: Int32 = -1
     private var client: Int32 = -1
@@ -130,13 +155,14 @@ private final class LocalPeer {
     private let length = socklen_t(MemoryLayout<sockaddr_in>.size)
     private(set) var port: UInt16 = 0
 
-    init(_ transport: MTHTransport) throws {
+    init(_ transport: MTHTransport, port requestedPort: UInt16 = 0) throws {
         fd = socket(AF_INET, transport == .udp ? SOCK_DGRAM : SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure.socket }
         var local = sockaddr_in()
         local.sin_family = sa_family_t(AF_INET)
         local.sin_len = UInt8(length)
         local.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+        local.sin_port = requestedPort.bigEndian
         var size = length
         let ok = withUnsafeMutablePointer(to: &local) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in

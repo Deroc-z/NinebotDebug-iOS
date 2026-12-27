@@ -105,7 +105,7 @@ struct ThemeUploadView: View {
                 }.disabled(!enabled || file == nil)
             } header: { Text("上传主题") }
             footer: {
-                Text("先连接仪表热点，点「确认上传」后才会发送主题。请保持 App 在前台。短时断线可在本次接收中续传，仪表会自动分配槽位。")
+                Text("连接仪表热点并确认上传后发送主题。优先使用 TCP，连接失败时尝试 UDP。请保持 App 在前台，断线后会核对本次接收的断点。")
             }
             .disabled(sending != nil)
             ThemeStorageView(catalog: catalog, enabled: enabled, run: { start($0) })
@@ -267,8 +267,12 @@ struct ThemeUploadView: View {
                 guard model.vehicleSession == session else { return }
                 catalog = result
                 let current = result.active == 255 ? "内置主题" : "槽位 \(result.active + 1)"
-                if result.storageRequested && result.storage == nil {
-                    info = "已读取槽位，仪表未返回有效的存储统计。"
+                if let issue = result.storageIssue {
+                    info = issue
+                } else if result.storageRequested && result.storage == nil {
+                    info = result.slotFiles != nil
+                        ? "已核对槽位文件。仪表未提供分区容量。"
+                        : "已读取槽位。仪表未提供有效的存储统计。"
                 } else {
                     info = "\(action.label)已完成。当前使用\(current)。"
                 }

@@ -18,7 +18,7 @@ final class MTHSocket: MTHChannel {
     private static let frameSize = 24...1200
     private static var now: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
 
-    private enum Failure: LocalizedError {
+    enum Failure: LocalizedError {
         case address, wifi, closed, timeout, framing, io(Int32)
 
         var errorDescription: String? {
@@ -31,6 +31,22 @@ final class MTHSocket: MTHChannel {
             case .io(let code): return "仪表主题通信失败（网络错误 \(code)）。"
             }
         }
+    }
+
+    /// Only transport loss is recoverable. In particular, a permissions
+    /// failure or malformed stream must never trigger a protocol switch.
+    static func canReconnect(after error: Error) -> Bool {
+        if let socketError = error as? Failure {
+            switch socketError {
+            case .timeout, .closed: return true
+            case .io(let code):
+                return [ECONNREFUSED, ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN,
+                        ETIMEDOUT, EHOSTUNREACH, ENETUNREACH, ENETDOWN].contains(code)
+            case .address, .wifi, .framing: return false
+            }
+        }
+        guard let urlError = error as? URLError else { return false }
+        return [.cannotConnectToHost, .networkConnectionLost, .timedOut].contains(urlError.code)
     }
 
     let transport: MTHTransport
@@ -77,7 +93,8 @@ final class MTHSocket: MTHChannel {
             }
             if result != 0 {
                 guard errno == EINPROGRESS else { throw Failure.io(errno) }
-                try waitFor(Int16(POLLOUT), until: Self.now + 2.5)
+                // Most older dashboards have UDP only. Keep the TCP probe short.
+                try waitFor(Int16(POLLOUT), until: Self.now + (transport == .tcp ? 0.9 : 2.5))
                 var code: Int32 = 0
                 var length = socklen_t(MemoryLayout.size(ofValue: code))
                 guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &code, &length) == 0 else { throw Failure.io(errno) }
@@ -111,7 +128,13 @@ final class MTHSocket: MTHChannel {
             }
             if n == 0 { continue }
             // 对端断开前可能已发出最后一帧，此时仍应读完缓冲区。
-            guard p.revents & events != 0 else { throw Failure.closed }
+            guard p.revents & events != 0 else {
+                var code: Int32 = 0
+                var size = socklen_t(MemoryLayout.size(ofValue: code))
+                guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &code, &size) == 0 else { throw Failure.io(errno) }
+                if code != 0 { throw Failure.io(code) }
+                throw Failure.closed
+            }
             return
         }
     }
@@ -165,6 +188,10 @@ final class MTHSocket: MTHChannel {
                 let count = prefix.reversed().reduce(0) { $0 << 8 | Int($1) }
                 guard Self.frameSize.contains(count) else { throw Failure.framing }
                 response = try read(count, until: deadline)
+                guard response.starts(with: Self.magicAndVersion) else { throw Failure.framing }
+                if response[8..<12] == request[8..<12], response[5] != request[5] | 0x80 {
+                    throw Failure.framing
+                }
             }
             // 先核对请求序号与操作。响应的槽位可能由仪表分配，状态码交由上层处理。
             guard Self.frameSize.contains(response.count), response.starts(with: Self.magicAndVersion),
@@ -196,14 +223,14 @@ final class MTHSocket: MTHChannel {
             }
         }
 
-        // FS_STAT slot 1 mutates storage. Its response may be lost after cleanup.
-        if packet[5] == 48 && packet[6] == 1 {
+        // COMMIT, SELECT, DELETE and FS_STAT slot 1 can change flash. A lost
+        // reply must be reconciled by reading the result, never by replay.
+        if [UInt8(18), 32, 33].contains(packet[5]) || (packet[5] == 48 && packet[6] == 1) {
             try write(packet, until: deadline)
             return try reply(to: packet, until: deadline)
         }
         let probe = packet[5] == 1 && timeout <= 1.2
-        let flash = [UInt8(18), 32, 33].contains(packet[5])
-        let interval = probe ? 0.6 : (flash ? 2.8 : 0.75)
+        let interval = probe ? 0.6 : 0.75
         for _ in 0..<(probe ? 2 : 5) {
             let end = min(deadline, Self.now + interval)
             // 超时重发同一份数据报，使用同一个请求序号。

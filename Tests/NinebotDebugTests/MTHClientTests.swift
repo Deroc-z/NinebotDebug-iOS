@@ -24,7 +24,7 @@ private final class MockThemeLink: MTHChannel {
 
     func exchange(_ request: Data, timeout: TimeInterval) throws -> Data {
         XCTAssertFalse(closed)
-        if request[5] == 1 { XCTAssertEqual(timeout, transport == .udp ? 1.2 : 3) }
+        if request[5] == 1 { XCTAssertEqual(timeout, 1.2) }
         if [18, 32, 33].contains(request[5]) { XCTAssertEqual(timeout, 14) }
         return try device.answer(request, on: transport)
     }
@@ -46,6 +46,7 @@ private final class ThemeDevice {
     var size: UInt32 = 0
     var sum: UInt32 = 0
     var reject: ((Data) throws -> UInt8)?
+    var errorFrame: ((inout Data) -> Void)?
     var adjust: ((Data, inout Data) throws -> Void)?
     var ids = Set<UInt32>()
 
@@ -69,7 +70,10 @@ private final class ThemeDevice {
         reply[5] |= 128
         reply.append(Data(count: 12))
         reply[7] = try reject?(request) ?? 0
-        if reply[7] != 0 { return reply }
+        if reply[7] != 0 {
+            errorFrame?(&reply)
+            return reply
+        }
         switch op {
         case 1:
             reply.putMTH(1048576, at: 12)
@@ -250,7 +254,8 @@ final class MTHClientTests: XCTestCase {
                                                     makeClient: { _ in device.client() }) { _ in }
         XCTAssertTrue(result.slots.isEmpty)
         XCTAssertNil(model.confirm)
-        XCTAssertEqual(device.ops, [1, 2, 2])
+        XCTAssertEqual(device.ops, [1, 2])
+        XCTAssertEqual(device.connections, [.tcp])
     }
 
     func testPagingAndSlotManagementWithManualReceiver() throws {
@@ -305,7 +310,7 @@ final class MTHClientTests: XCTestCase {
         let result = try device.client().upload(file, activate: true) { _, _ in }
         XCTAssertEqual(device.received, file.data)
         XCTAssertEqual(result.active, 6)
-        XCTAssertEqual(device.ops, [1, 16, 17, 17, 1, 16, 17, 17, 17, 18, 2, 2])
+        XCTAssertEqual(device.ops, [1, 16, 17, 17, 1, 16, 17, 17, 17, 18, 2])
     }
 
     func testLocalLostDataReplyRenegotiatesActualOffset() throws {
@@ -321,31 +326,216 @@ final class MTHClientTests: XCTestCase {
         let result = try device.client().upload(file, activate: true) { _, _ in }
         XCTAssertEqual(device.received, file.data)
         XCTAssertEqual(result.active, 6)
-        XCTAssertEqual(device.ops, [1, 16, 17, 1, 16, 17, 17, 18, 2, 2])
+        XCTAssertEqual(device.ops, [1, 16, 17, 1, 16, 17, 17, 18, 2])
     }
 
-    func testMixedPagesFallbackToFreshTCPHandshake() throws {
+    func testMixedUDPPagesAfterTCPFailureDoNotExposeStaleCatalog() throws {
         let device = ThemeDevice()
+        device.reject = { [unowned device] _ in
+            if device.connections.count == 1 { throw URLError(.cannotConnectToHost) }
+            return 0
+        }
         device.adjust = { packet, reply in
             if packet[5] == 2, packet.mthNumber(12) == 4 { reply[20] ^= 1 }
         }
-        let result = try device.client().catalog()
-        XCTAssertEqual(result.transport, .tcp)
-        XCTAssertEqual(device.ops, [1, 2, 2, 2, 2, 2, 2, 1, 2])
-        XCTAssertEqual(device.connections, [.udp, .tcp])
+        XCTAssertThrowsError(try device.client().catalog())
+        XCTAssertEqual(device.ops, [1, 1, 2, 2, 2, 2, 2, 2])
+        XCTAssertEqual(device.connections, [.tcp, .udp])
     }
 
-    func testUDPProbeTimeoutAndLocalProtocolSeparation() throws {
+    func testTCPProbeTimeoutAndLocalProtocolSeparation() throws {
         let device = ThemeDevice()
         device.reject = { [unowned device] _ in
             if device.connections.count == 1 { throw URLError(.timedOut) }
             return 0
         }
-        XCTAssertEqual(try device.client().catalog().transport, .tcp)
+        XCTAssertEqual(try device.client().catalog().transport, .udp)
+        XCTAssertEqual(device.connections, [.tcp, .udp])
         device.reject = nil
         device.markLocal = false
         XCTAssertThrowsError(try device.client().upload(fixture(), activate: true) { _, _ in })
         XCTAssertFalse(device.ops.contains(16))
+    }
+
+    #if DEBUG
+    func testLoopbackUploadsViaTCPFirstAndSwitchesToUDPOnSilentHello() async throws {
+        let file = try fixture()
+        for dropHello in [false, true] {
+            let tcp = try LocalPeer(.tcp)
+            let port = tcp.port
+            let udp = try LocalPeer(.udp, port: port)
+            let device = ThemeDevice()
+            let job = Task.detached {
+                let client = MTHClient { try MTHSocket(loopbackPort: port, transport: $0) }
+                return try client.upload(file, activate: true) { _, _ in }
+            }
+            defer { job.cancel() }
+            try tcp.acceptStream()
+            if dropHello {
+                let unanswered = try tcp.readStream(28)
+                XCTAssertEqual(unanswered.u32le(0), 24)
+                XCTAssertEqual(unanswered[9], 1)
+            }
+            let mode: MTHTransport = dropHello ? .udp : .tcp
+            for _ in 0..<12 {
+                let request: Data
+                if dropHello {
+                    request = try udp.receiveDatagram()
+                } else {
+                    let n = Int(try tcp.readStream(4).u32le(0))
+                    guard (24...408).contains(n) else { throw LocalPeer.Failure.socket }
+                    request = try tcp.readStream(n)
+                }
+                let response = try device.answer(request, on: mode)
+                if dropHello { try udp.respond(response) }
+                else { try tcp.respond(Data.le32(UInt32(response.count)) + response) }
+                if request[5] == 2 && (!dropHello || request.u32le(12) == 4) { break }
+            }
+            let catalog = try await job.value
+            XCTAssertEqual(catalog.transport, mode)
+            XCTAssertEqual(catalog.active, 6)
+            XCTAssertEqual(device.received, file.data)
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+            XCTAssertFalse(udp.hasInput(milliseconds: 50))
+        }
+    }
+    #endif
+
+    func testPermissionsCancellationAndMalformedTCPDoNotUseUDP() throws {
+        let errors: [Error] = [MTHSocket.Failure.wifi, MTHSocket.Failure.address, MTHSocket.Failure.framing,
+                               MTHSocket.Failure.io(EACCES), MTHSocket.Failure.io(EPERM),
+                               TftWiFiNetwork.JoinError.userDenied, TftWiFiNetwork.JoinError.differentNetwork,
+                               URLError(.cancelled), CancellationError()]
+        for error in errors {
+            for failWhenOpening in [true, false] {
+                let device = ThemeDevice()
+                let client = MTHClient { mode in
+                    device.connections.append(mode)
+                    if failWhenOpening { throw error }
+                    return MockThemeLink(mode, device)
+                }
+                device.reject = { _ in throw error }
+                XCTAssertThrowsError(try client.catalog())
+                XCTAssertEqual(device.connections, [.tcp])
+            }
+        }
+    }
+
+    func testTCPIsFirstAndUDPWorksWhenTCPPortIsClosed() throws {
+        let file = try fixture()
+        for closed in [false, true] {
+            let device = ThemeDevice()
+            let client = MTHClient { transport in
+                device.connections.append(transport)
+                if closed && transport == .tcp { throw URLError(.cannotConnectToHost) }
+                return MockThemeLink(transport, device)
+            }
+            let result = try client.upload(file, activate: false) { _, _ in }
+            XCTAssertEqual(device.connections, closed ? [.tcp, .udp] : [.tcp])
+            XCTAssertEqual(result.transport, closed ? .udp : .tcp)
+            XCTAssertEqual(device.received, file.data)
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+        }
+    }
+
+    func testTCPListTransportLossCanRecoverOverUDPWithoutRepeatingFlash() throws {
+        let device = ThemeDevice()
+        device.reject = { [unowned device] packet in
+            if packet[5] == 2, device.connections.last == .tcp { throw URLError(.networkConnectionLost) }
+            return 0
+        }
+        let catalog = try device.client().upload(fixture(), activate: true) { _, _ in }
+        XCTAssertEqual(device.connections, [.tcp, .udp])
+        XCTAssertEqual(catalog.transport, .udp)
+        XCTAssertEqual(catalog.active, 6)
+        XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+        XCTAssertEqual(Array(device.ops.suffix(5)), [18, 2, 1, 2, 2])
+    }
+
+    func testTCPRefusalsAndProtocolErrorsDoNotSwitchTransports() throws {
+        let file = try fixture()
+        for op: UInt8 in [1, 2, 16, 17, 18] {
+            for status: UInt8 in [2, 4, 6, 7] {
+                let device = ThemeDevice()
+                device.reject = { $0[5] == op ? status : 0 }
+                XCTAssertThrowsError(try device.client().upload(file, activate: true) { _, _ in })
+                XCTAssertEqual(device.connections, [.tcp])
+                XCTAssertEqual(device.ops.filter { $0 == op }.count, 1)
+            }
+        }
+        let malformed = ThemeDevice()
+        malformed.reject = { _ in throw MTHSocket.Failure.framing }
+        XCTAssertThrowsError(try malformed.client().catalog())
+        XCTAssertEqual(malformed.connections, [.tcp])
+    }
+
+    func testChangingServiceOrUnverifiedSessionBlocksUDPResumption() throws {
+        let file = try fixture()
+        for scenario in ["session", "HELLO", "limit", "slot", "offset", "valid"] {
+            let device = ThemeDevice()
+            let client = device.client()
+            device.reject = { [unowned device] packet in
+                if device.connections.count == 2 { throw URLError(.cannotConnectToHost) }
+                if packet[5] == 17, packet.mthNumber(12) == 384, device.connections.last == .tcp {
+                    throw URLError(.networkConnectionLost)
+                }
+                return 0
+            }
+            device.adjust = { [unowned device] packet, reply in
+                guard device.connections.last == .udp else { return }
+                if packet[5] == 1 {
+                    if scenario == "HELLO" { reply.append(Data("MKT2".utf8)) }
+                    if scenario == "limit" { reply.putMTH(500_000, at: 12) }
+                }
+                if packet[5] == 16 {
+                    if scenario == "slot" { reply[6] = 1 }
+                    if scenario == "offset" { reply.putMTH(0, at: 12) }
+                }
+            }
+            client.verifyReconnect = {
+                if scenario == "session" { throw URLError(.cancelled) }
+            }
+            if scenario == "valid" {
+                let catalog = try client.upload(file, activate: true) { _, _ in }
+                XCTAssertEqual(catalog.transport, .udp)
+                XCTAssertEqual(device.received, file.data)
+                XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+                XCTAssertEqual(device.requests.filter { $0[5] == 16 }.map { Data($0[12...]) }.first,
+                               device.requests.filter { $0[5] == 16 }.map { Data($0[12...]) }.last)
+            } else {
+                XCTAssertThrowsError(try client.upload(file, activate: true) { _, _ in })
+                XCTAssertFalse(device.ops.contains(18))
+                XCTAssertEqual(device.received.count, 384)
+            }
+            XCTAssertEqual(device.connections, scenario == "session" ? [.tcp] : [.tcp, .tcp, .udp])
+        }
+    }
+
+    @MainActor
+    func testSwitchToUDPRechecksHotspotAndStopsOnChange() async throws {
+        for changed in [false, true] {
+            let link = UpgradeHotspotStub()
+            let model = connectedModel(link)
+            if changed { link.verifyError = .differentNetwork }
+            let session = try XCTUnwrap(model.vehicleSession)
+            let device = ThemeDevice()
+            device.reject = { [unowned device] _ in
+                if device.connections.last == .tcp { throw URLError(.cannotConnectToHost) }
+                return 0
+            }
+            do {
+                let catalog = try await model.runThemeAction(.refresh, session: session,
+                    makeClient: { _ in device.client() }) { _ in }
+                XCTAssertFalse(changed)
+                XCTAssertEqual(catalog.transport, .udp)
+            } catch {
+                XCTAssertTrue(changed)
+                XCTAssertTrue(error.localizedDescription.contains("热点"))
+                XCTAssertFalse(error is ThemeHotspotRecovery)
+            }
+            XCTAssertEqual(link.events, ["read", "join", "verify", "leave"])
+            XCTAssertEqual(device.connections, changed ? [.tcp] : [.tcp, .udp])
+        }
     }
 
     func testCommitLossOnlyConsultsCatalogAndRefusesWrongChecksum() throws {
@@ -361,7 +551,7 @@ final class MTHClientTests: XCTestCase {
             let upload = { try device.client().upload(file, activate: true) { _, _ in } }
             if corrupt { XCTAssertThrowsError(try upload()) }
             else { XCTAssertEqual(try upload().active, 6) }
-            XCTAssertEqual(Array(device.ops.suffix(4)), [18, 1, 2, 2])
+            XCTAssertEqual(Array(device.ops.suffix(3)), [18, 1, 2])
             XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
         }
     }
@@ -427,6 +617,104 @@ final class MTHClientTests: XCTestCase {
         XCTAssertEqual(ThemeAction.delete(item, catalog).logLabel, "删除槽位 1")
     }
 
+    func testResourceFailureExplainsStageWithoutChangingSlotsOrResending() throws {
+        let file = try fixture()
+        let cases: [(UInt8, String, UInt32, String)] = [
+            (2, "LIST", 1, "运行内存"), (2, "LIST", 2, "当前启用"),
+            (16, "BEGIN", 3, "缓冲区"), (18, "COMMIT", 4, "画布"),
+            (18, "COMMIT", 5, "创建临时文件"), (18, "COMMIT", 6, "写完整"),
+            (18, "COMMIT", 7, "同步"), (18, "COMMIT", 8, "回读校验"),
+            (18, "COMMIT", 9, "目标槽位"), (32, "SELECT", 10, "选择记录"),
+            (32, "SELECT", 11, "读取主题文件"), (33, "DELETE", 12, "删除主题文件"),
+            (16, "BEGIN", 13, "存储空间不足")
+        ]
+        for (op, stage, reason, hint) in cases {
+            let device = ThemeDevice()
+            let client = device.client()
+            let installed = op >= 32 ? try client.upload(file, activate: false) { _, _ in } : nil
+            device.requests.removeAll()
+            let logged = expectation(description: stage)
+            client.onStage = { line in
+                if line.contains(stage) && line.contains("status=4 ERR4=\(reason) ") && line.contains(hint) {
+                    logged.fulfill()
+                }
+                XCTAssertFalse(line.contains("demo"))
+            }
+            device.reject = { $0[5] == op ? 4 : 0 }
+            device.errorFrame = { reply in
+                reply.putMTH(reason, at: 12)
+                reply.replaceSubrange(20..<24, with: Data("ERR4".utf8))
+            }
+            func execute() throws {
+                if let installed {
+                    if op == 32 { _ = try client.select(6, from: installed) }
+                    else { _ = try client.delete(6, from: installed) }
+                } else if op == 2 { _ = try client.catalog() }
+                else { _ = try client.upload(file, activate: true) { sent, total in XCTAssertLessThan(sent, total) } }
+            }
+            XCTAssertThrowsError(try execute()) {
+                let text = $0.localizedDescription
+                XCTAssertTrue(text.contains(stage) && text.contains(hint) && text.contains("状态 4"), text)
+                XCTAssertFalse(text.contains("已满"))
+            }
+            wait(for: [logged], timeout: 1)
+            XCTAssertEqual(device.ops.filter { $0 == op }.count, 1)
+            XCTAssertTrue(device.ops.allSatisfy { $0 == op || ![18, 32, 33].contains($0) })
+            XCTAssertEqual(device.active, 255)
+            XCTAssertEqual(device.installed, installed != nil)
+        }
+    }
+
+    func testUnknownOrLegacyStatusFourNeverInventsAnERR4Cause() throws {
+        let file = try fixture()
+        for index in 0..<5 {
+            let device = ThemeDevice()
+            device.reject = { $0[5] == 18 ? 4 : 0 }
+            device.errorFrame = { reply in
+                if index == 0 { return }
+                reply.putMTH(index == 4 ? 99 : 4, at: 12)
+                if index != 1 { reply.putMTH(0x3452_5245, at: 20) }
+                if index == 2 { reply.putMTH(4, at: 16) }
+                if index == 3 { reply.append(0) }
+            }
+            XCTAssertThrowsError(try device.client().upload(file, activate: true) { _, _ in }) {
+                let text = $0.localizedDescription
+                XCTAssertTrue(text.contains("COMMIT") && text.contains("未确认保存"), text)
+                XCTAssertFalse(text.contains("画布"))
+            }
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+        }
+    }
+
+    func testOnlyTaggedBeginReason13ReportsInsufficientStorage() throws {
+        for op: UInt8 in [16, 18] {
+            for tagged in [true, false] {
+                let device = ThemeDevice()
+                device.reject = { $0[5] == op ? 4 : 0 }
+                device.errorFrame = { reply in
+                    reply.putMTH(13, at: 12)
+                    if tagged { reply.putMTH(0x3452_5245, at: 20) }
+                }
+                XCTAssertThrowsError(try device.client().upload(fixture(), activate: false) { _, _ in }) {
+                    XCTAssertEqual($0.localizedDescription.contains("存储空间不足"), tagged && op == 16)
+                }
+                if op == 16 { XCTAssertFalse(device.ops.contains(17)) }
+                XCTAssertFalse(device.ops.contains(33))
+            }
+        }
+    }
+
+    func testStatusFourDuringReadbackDoesNotRepeatCommit() throws {
+        let device = ThemeDevice()
+        device.reject = { $0[5] == 2 ? 4 : 0 }
+        XCTAssertThrowsError(try device.client().upload(fixture(), activate: false) { _, _ in }) {
+            XCTAssertTrue($0.localizedDescription.contains("待核实"))
+            XCTAssertTrue($0.localizedDescription.contains("LIST"))
+        }
+        XCTAssertTrue(device.installed)
+        XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+    }
+
     func testCommitFormatRefusalDoesNotRetryOrMisreportCompletion() throws {
         let device = ThemeDevice()
         let client = device.client()
@@ -456,7 +744,7 @@ final class MTHClientTests: XCTestCase {
             XCTAssertEqual(saved?.catalog.slots.first?.crc, file.sum)
             XCTAssertEqual(saved?.catalog.active, 255)
         }
-        XCTAssertEqual(Array(device.ops.suffix(3)), [18, 2, 2])
+        XCTAssertEqual(Array(device.ops.suffix(2)), [18, 2])
         XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
     }
 
@@ -542,7 +830,7 @@ final class MTHClientTests: XCTestCase {
             }
             let result = try device.client().upload(file, activate: false) { _,_ in }
             XCTAssertTrue(lostData && lostHandshake)
-            XCTAssertEqual(device.connections,[.udp,.udp,.udp])
+            XCTAssertEqual(device.connections,[.tcp,.tcp,.udp])
             XCTAssertEqual(device.received,file.data)
             XCTAssertEqual(device.ops.filter { $0 == 17 }.count,635)
             XCTAssertEqual(device.ops.filter { $0 == 18 }.count,1)
@@ -575,7 +863,7 @@ final class MTHClientTests: XCTestCase {
             XCTAssertThrowsError(try device.client().upload(fixture(), activate:false) { _,_ in }) { error in
                 if event == "cancel" { XCTAssertTrue(error is CancellationError) }
             }
-            XCTAssertEqual(device.connections,[.udp,.udp])
+            XCTAssertEqual(device.connections,[.tcp,.tcp])
             XCTAssertEqual(device.received.count,384)
             XCTAssertFalse(device.ops.contains(18))
         }
@@ -592,7 +880,7 @@ final class MTHClientTests: XCTestCase {
         XCTAssertThrowsError(try device.client().upload(fixture(), activate: false) { _,_ in }) { error in
             XCTAssertTrue(error.localizedDescription.contains("已重连 6 次"))
         }
-        XCTAssertEqual(device.connections, Array(repeating:.udp, count:7))
+        XCTAssertEqual(device.connections, [.tcp, .tcp, .udp, .tcp, .udp, .tcp, .udp])
         XCTAssertEqual(device.ops.filter { $0 == 16 }.count,1)
         XCTAssertFalse(device.ops.contains(18))
     }

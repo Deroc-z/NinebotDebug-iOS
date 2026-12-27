@@ -37,7 +37,10 @@ struct ThemeStorage: Sendable, Equatable {
     private(set) var session: VehicleSession?
     var entries: [Entry]?
     var usedFraction: Double { Double(usedBytes) / Double(totalBytes) }
-    var canClean: Bool { session != nil && orphanFiles > 0 && orphanBytes > 0 }
+    var canClean: Bool {
+        guard let entries, entries.count >= miosFiles else { return false }
+        return session != nil && orphanFiles > 0 && orphanBytes > 0
+    }
 
     mutating func invalidateCleanup() { session = nil }
 

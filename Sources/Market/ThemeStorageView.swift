@@ -18,7 +18,7 @@ struct ThemeStorageView: View {
             if let catalog {
                 if let stats = catalog.storage {
                     summary(stats)
-                    if let entries = stats.entries { listing(entries) }
+                    if let entries = stats.entries { listing(entries, slotsOnly: catalog.slotFiles != nil) }
                     if stats.canClean {
                         Button(role: .destructive) {
                             pending = catalog
@@ -30,8 +30,9 @@ struct ThemeStorageView: View {
                     }
                 } else {
                     metric("槽位主题合计", bytes: catalog.slots.reduce(0) { $0 + $1.size })
+                    if let files = catalog.slotFiles { listing(files, slotsOnly: true) }
                     if catalog.storageRequested {
-                        Text("仪表未返回有效的存储统计，可能不支持此功能。只能合计已安装的主题大小，无法核实剩余空间。")
+                        Text("剩余空间未知。槽位合计仅统计已读出的主题，不包含其他文件和系统占用。")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -70,8 +71,11 @@ struct ThemeStorageView: View {
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
-        metric("主题目录（\(stats.miosFiles) 项）", bytes: stats.miosBytes)
-        metric("主题残留（\(stats.orphanFiles) 项）", bytes: stats.orphanBytes)
+        let title = catalog?.slotFiles != nil ? "已核对槽位" : "主题目录"
+        metric("\(title)（\(stats.miosFiles) 项）", bytes: stats.miosBytes)
+        if stats.orphanFiles > 0 || stats.orphanBytes > 0 {
+            metric("主题残留（\(stats.orphanFiles) 项）", bytes: stats.orphanBytes)
+        }
         if stats.reclaimedFiles > 0 || stats.reclaimedBytes > 0 {
             Label("已清理 \(stats.reclaimedFiles) 项，回收 \(size(stats.reclaimedBytes))", systemImage: "checkmark.circle")
                 .font(.footnote).foregroundColor(.green)
@@ -81,7 +85,7 @@ struct ThemeStorageView: View {
         }
     }
 
-    private func listing(_ entries: [ThemeStorage.Entry]) -> some View {
+    private func listing(_ entries: [ThemeStorage.Entry], slotsOnly: Bool = false) -> some View {
         DisclosureGroup(isExpanded: $expanded) {
             if entries.isEmpty {
                 Text("目录为空").foregroundStyle(.secondary)
@@ -98,7 +102,7 @@ struct ThemeStorageView: View {
                 .font(.footnote)
             }
         } label: {
-            Label("查看主题文件（只读）", systemImage: "folder")
+            Label(slotsOnly ? "查看槽位文件（只读）" : "查看主题文件（只读）", systemImage: "folder")
         }
     }
 

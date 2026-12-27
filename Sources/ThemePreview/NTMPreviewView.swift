@@ -19,7 +19,13 @@ struct NTMPreviewView: View {
         NavigationView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(verbatim: name).font(.headline).lineLimit(2)
+                    HStack {
+                        Text(verbatim: name).font(.headline).lineLimit(2)
+                        Spacer()
+                        Text("模拟数据").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            .fixedSize().padding(.horizontal, 9).padding(.vertical, 5)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
                     ZStack {
                         Color.black
                         PreviewCanvas(webView: renderer.webView)
@@ -43,7 +49,7 @@ struct NTMPreviewView: View {
                             .buttonStyle(.bordered)
                     }
 
-                    Text("预览只用模拟数据。不同主题会把同一挡位显示成不同字母，实车以仪表为准。")
+                    Text("预览中的电压、电流和消息均为模拟。主题可能用不同字母表示同一挡位，实车以仪表为准。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .padding()

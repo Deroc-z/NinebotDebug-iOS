@@ -16,6 +16,10 @@ struct MTHCatalog: Sendable, Equatable {
     let limit: Int
     var storage: ThemeStorage? = nil
     var storageRequested = false
+    // Some MKT2 receivers expose a read-only virtual slot directory without
+    // implementing statfs. Such a list never authorizes orphan cleanup.
+    var slotFiles: [ThemeStorage.Entry]? = nil
+    var storageIssue: String? = nil
     var marketReceiver = false
     var market2 = false
 }
@@ -37,12 +41,12 @@ final class MTHClient {
     }
 
     private enum Failure: LocalizedError {
-        case link(Error), invalid(String), refused(UInt8), inconsistent, uncertain
+        case link(Error), invalid(String), refused(UInt8), resource(String), inconsistent, uncertain
 
         var errorDescription: String? {
             switch self {
             case .link(let error): return error.localizedDescription
-            case .invalid(let message): return message
+            case .invalid(let message), .resource(let message): return message
             case .inconsistent: return "仪表主题目录不完整或已变化，请重新刷新。"
             case .uncertain: return "无法核实仪表上的操作结果。请先刷新主题槽位，再决定是否重试。"
             case .refused(let code):
@@ -50,13 +54,60 @@ final class MTHClient {
                 case 1: return "仪表拒绝了请求，请刷新槽位并检查接收状态。"
                 case 2: return "请停车挂 P 挡后再操作。"
                 case 3: return "仪表主题槽位已满。"
-                case 4: return "仪表内存分配或存储读写失败（状态 4）。"
                 case 5: return "仪表校验主题数据失败。"
                 case 6: return "仪表不支持此主题格式（状态 6）。请核对仪表版本和主题所需功能。"
                 case 7: return "仪表忙或槽位已变化，请刷新槽位。中断后请选同一文件续传，或重新开启接收。"
                 default: return "仪表拒绝了主题请求（状态 \(code)）。"
                 }
             }
+        }
+    }
+
+    // A legacy negative ACK may echo the request's offset and CRC. Only the
+    // exact 24-byte ERR4 extension can identify a specific failure.
+    private enum ResourceIssue: UInt32 {
+        case directoryMemory = 1, activeSlot, uploadMemory, canvasMemory
+        case temporaryFile, shortWrite, closeFile, readback, rename
+        case selectionRecord, readTheme, removeTheme, insufficientStorage
+
+        init?(reply: Data) {
+            guard reply.count == 24, reply[7] == 4, MTHClient.word(reply, at: 16) == 0,
+                  MTHClient.word(reply, at: 20) == 0x3452_5245 else { return nil }
+            self.init(rawValue: MTHClient.word(reply, at: 12))
+        }
+
+        var reason: String {
+            switch self {
+            case .directoryMemory: return "仪表运行内存不足，无法读取槽位目录。"
+            case .activeSlot: return "仪表无法读取当前启用的槽位。"
+            case .uploadMemory: return "仪表运行内存不足，无法为整份主题分配接收缓冲区。"
+            case .canvasMemory: return "仪表运行内存不足，无法创建主题校验画布。"
+            case .temporaryFile: return "仪表无法创建临时文件。"
+            case .shortWrite: return "仪表未能写完整个主题文件。"
+            case .closeFile: return "仪表关闭或同步临时文件失败。"
+            case .readback: return "临时文件未通过回读校验。"
+            case .rename: return "仪表无法将临时文件保存到目标槽位。"
+            case .selectionRecord: return "仪表无法保存当前主题的选择记录。"
+            case .readTheme: return "仪表读取主题文件失败。"
+            case .removeTheme: return "仪表删除主题文件失败。"
+            case .insufficientStorage: return "仪表存储空间不足，本次未写入。请先核对存储空间和已有主题。"
+            }
+        }
+    }
+
+    private static func resourceHint(_ op: Operation, issue: ResourceIssue?) -> String {
+        switch op {
+        case .list:
+            return (issue?.reason ?? "无法读取主题目录，可能是运行内存不足或当前主题读取失败。") + "请先在仪表上核对当前主题。"
+        case .begin:
+            if issue == .insufficientStorage { return ResourceIssue.insufficientStorage.reason }
+            return (issue?.reason ?? "仪表无法准备接收，可能无法读取目录或分配接收内存。") + "请保持驻车，重新开启主题接收。"
+        case .commit:
+            return (issue?.reason ?? "已传完数据，但仪表未确认保存。校验内存不足或文件读写失败都有可能。") + "请先刷新槽位，避免重复上传。"
+        case .select, .delete:
+            return (issue?.reason ?? (op == .select ? "主题切换未获确认。" : "删除未获确认。")) + "请先刷新槽位，核对结果。"
+        case .fsStat, .fsList: return issue?.reason ?? "仪表无法完成存储操作，请先重新读取存储信息。"
+        case .hello, .data: return issue?.reason ?? "仪表未能完成主题请求，请核对接收状态。"
         }
     }
 
@@ -70,9 +121,11 @@ final class MTHClient {
 
     var onStage: @Sendable (String) -> Void = { _ in }
     var onReconnect: @Sendable (Int, Int) -> Void = { _, _ in }
+    var verifyReconnect: @Sendable () throws -> Void = { try Task.checkCancellation() }
 
     private let open: (MTHTransport) throws -> MTHChannel
     private var channel: MTHChannel?
+    private var service: Reply?
     private var sequence = UInt32.random(in: 1...UInt32.max)
     private var limit = 0
     private var marketReceiver = false
@@ -114,13 +167,13 @@ final class MTHClient {
 
         let timeout: TimeInterval
         switch op {
-        case .hello where channel.transport == .udp: timeout = 1.2
+        case .hello: timeout = 1.2
         case .commit, .select, .delete: timeout = 14
         case .fsStat where slot == 1: timeout = 14
         default: timeout = channel.transport == .udp ? 3.75 : 3
         }
         func traceName() -> String {
-            let name = String(describing: op).uppercased()
+            let name = op == .fsStat ? "FS_STAT" : op == .fsList ? "FS_LIST" : String(describing: op).uppercased()
             return op == .data ? "\(name) 字节偏移 \(offset)" : name
         }
         let bytes: Data
@@ -129,6 +182,7 @@ final class MTHClient {
         } catch is CancellationError { throw CancellationError() }
         catch {
             onStage("\(traceName()) 通信失败，错误码 \((error as NSError).code)")
+            guard MTHSocket.canReconnect(after: error) else { throw error }
             throw Failure.link(error)
         }
         try Task.checkCancellation()
@@ -137,6 +191,13 @@ final class MTHClient {
             throw Failure.invalid("仪表主题应答与请求不符。")
         }
         guard bytes[7] == 0 else {
+            if bytes[7] == 4 {
+                var issue = ResourceIssue(reply: bytes)
+                if issue == .insufficientStorage && op != .begin { issue = nil }
+                let detail = issue.map { " ERR4=\($0.rawValue) \($0.reason)" } ?? ""
+                onStage("\(traceName()) 被拒绝，status=4\(detail)")
+                throw Failure.resource("\(traceName())（状态 4）\(Self.resourceHint(op, issue: issue))")
+            }
             onStage("\(traceName()) 被拒绝，status=\(bytes[7])")
             throw Failure.refused(bytes[7])
         }
@@ -150,37 +211,54 @@ final class MTHClient {
         channel = nil
     }
 
-    // 初次探测可从 UDP 回退到 TCP。已有断点时只重新打开已确认的通道。
+    private func finishSession() {
+        close()
+        service = nil
+    }
+
+    // Bind reconnects to the same authenticated vehicle, Wi-Fi and HELLO
+    // identity. Never switch transport because a valid status refused us.
     private func handshake(_ mode: MTHTransport) throws {
         close()
         try Task.checkCancellation()
+        if service != nil { try verifyReconnect() }
         onStage("HELLO \(mode.rawValue) \(MTHSocket.themePort)")
         do { channel = try open(mode) }
         catch is CancellationError { throw CancellationError() }
-        catch { throw Failure.link(error) }
+        catch {
+            guard MTHSocket.canReconnect(after: error) else { throw error }
+            throw Failure.link(error)
+        }
         let hello = try call(.hello)
         guard hello.length == 1 else { throw Failure.invalid("仪表不支持 NTM1 主题。") }
         guard hello.crc == 0x314D544E else {
             throw Failure.invalid("仪表不支持当前八槽主题服务，请核对固件版本。")
         }
+        if let first = service {
+            guard first.offset == hello.offset, first.body == hello.body else {
+                throw Failure.invalid("仪表接收服务或主题上限已改变，已停止操作。请重新核对仪表。")
+            }
+        } else { service = hello }
         market2 = hello.body == Data("MKT2".utf8)
         marketReceiver = market2 || hello.body == Data("MKT1".utf8)
         limit = hello.offset == 0 ? Self.maximum : min(hello.offset, Self.maximum)
     }
 
-    private func connect(tcpOnly: Bool = false) throws {
-        if !tcpOnly {
-            do { try handshake(.udp); return }
-            catch Failure.link { try Task.checkCancellation() }
+    private func connect() throws {
+        do { try handshake(.tcp); return }
+        catch Failure.link {
+            try Task.checkCancellation()
+            if service == nil { try verifyReconnect() }
+            onStage("TCP 未连通，尝试 UDP 备用通道")
         }
-        do { try handshake(.tcp) }
+        do { try handshake(.udp) }
         catch Failure.link {
             throw Failure.invalid("未连上仪表的八槽主题服务，请核对热点及固件版本，并在仪表上手动开启接收。")
         }
     }
 
     func catalog() throws -> MTHCatalog {
-        defer { close() }
+        defer { finishSession() }
         try connect()
         return try readCatalog()
     }
@@ -188,17 +266,46 @@ final class MTHClient {
     /// Older eight-slot receivers may reject or ignore the optional FS operations.
     /// Keep the successful LIST result even if a storage extension is unavailable.
     func storage(session: VehicleSession?) throws -> MTHCatalog {
-        defer { close() }
+        defer { finishSession() }
         try connect()
         var result = try readCatalog()
         result.storageRequested = true
         do {
             var stats = try storageStats(session: session)
-            try loadEntries(into: &stats)
+            if result.market2 && stats.orphanFiles == 0 &&
+                stats.miosFiles == result.slots.count && stats.miosBytes == result.slots.reduce(0, { $0 + $1.size }) {
+                do {
+                    result.slotFiles = try slotEntries(for: result)
+                    stats.entries = result.slotFiles
+                } catch is CancellationError { throw CancellationError() }
+                catch Failure.resource(let message) { result.storageIssue = message }
+                catch { onStage("FS_LIST 未能核对槽位文件，已保留分区统计") }
+            } else { try loadEntries(into: &stats) }
             result.storage = stats
+        } catch Failure.refused(1) where result.market2 {
+            // This extension deliberately omits FS_STAT when the firmware
+            // cannot measure actual free space. Don't infer it from slots.
+            do {
+                if let entries = try slotEntries(for: result) {
+                    result.slotFiles = entries
+                    onStage("FS_LIST 已核对 \(entries.count) 份槽位文件，剩余容量未知")
+                }
+            } catch is CancellationError { throw CancellationError() }
+            catch Failure.resource(let message) { result.storageIssue = message }
+            catch { onStage("FS_LIST 未能核对槽位文件，已保留槽位信息") }
         } catch is CancellationError { throw CancellationError() }
+        catch Failure.resource(let message) { result.storageIssue = message }
         catch { onStage("未取得存储统计，已保留槽位信息") }
         return result
+    }
+
+    private func slotEntries(for catalog: MTHCatalog) throws -> [ThemeStorage.Entry]? {
+        guard let entries = try optionalEntries(slotSequence: catalog.sequence) else { return nil }
+        let expected = Dictionary(uniqueKeysWithValues: catalog.slots.map { ("slot\($0.id + 1).ntm", $0.size) })
+        guard entries.count == expected.count,
+              entries.allSatisfy({ !$0.isDirectory && $0.tag == 0 && expected[$0.name] == $0.size })
+        else { throw Failure.inconsistent }
+        return entries
     }
 
     private func storageStats(session: VehicleSession?, cleaning: Bool = false) throws -> ThemeStorage {
@@ -221,20 +328,21 @@ final class MTHClient {
         }
     }
 
-    private func optionalEntries() throws -> [ThemeStorage.Entry]? {
+    private func optionalEntries(slotSequence: UInt32? = nil) throws -> [ThemeStorage.Entry]? {
         var entries = [ThemeStorage.Entry]()
         var names = Set<String>()
         var index = 0
         do {
-            for _ in 0..<64 {
+            for _ in 0..<(slotSequence == nil ? 64 : 2) {
                 let page = try call(.fsList, offset: index, length: 4, payload: Data("/data/mios\0".utf8))
+                if let slotSequence, page.crc != slotSequence { throw Failure.inconsistent }
                 guard page.slot <= 1, page.offset <= 4, page.length == page.offset * 72,
                       page.body.count == page.length, page.offset > 0 || page.slot == 0 else { throw Failure.inconsistent }
                 index += page.offset
                 for i in 0..<page.offset {
                     let record = page.body.slice(i * 72, (i + 1) * 72)
                     let name = record.dropFirst(8).prefix { $0 != 0 }
-                    if name.elementsEqual(".".utf8) || name.elementsEqual("..".utf8) { continue }
+                    if slotSequence == nil, name.elementsEqual(".".utf8) || name.elementsEqual("..".utf8) { continue }
                     guard let item = ThemeStorage.Entry(record: record), names.insert(item.name).inserted else {
                         throw Failure.inconsistent
                     }
@@ -247,7 +355,7 @@ final class MTHClient {
                     }
                 }
             }
-        } catch Failure.refused where index == 0 {
+        } catch Failure.refused(1) where index == 0 {
             onStage("仪表未提供主题文件列表")
             return nil
         }
@@ -260,12 +368,13 @@ final class MTHClient {
         guard let session, let previous = expected.storage, previous.session == session, previous.canClean else {
             throw Failure.invalid("请在本次认证后重新读取存储空间，再确认清理。")
         }
-        defer { close() }
+        defer { finishSession() }
         try connect()
         let current = try readCatalog()
         func matchesCatalog(_ other: MTHCatalog) -> Bool {
             other.sequence == expected.sequence && other.slots == expected.slots &&
-            other.active == expected.active && other.limit == expected.limit
+            other.active == expected.active && other.limit == expected.limit &&
+            other.marketReceiver == expected.marketReceiver && other.market2 == expected.market2
         }
         guard matchesCatalog(current) else { throw Failure.inconsistent }
         let entries = previous.entries == nil ? nil : try optionalEntries()
@@ -290,6 +399,7 @@ final class MTHClient {
             result.storage = stats
             return result
         } catch is CancellationError { throw CancellationError() }
+        catch Failure.resource(let message) { throw Failure.resource(message) }
         catch Failure.refused(let status) {
             throw Failure.invalid("仪表拒绝清理请求（状态 \(status)），请重新读取存储空间。")
         } catch {
@@ -298,15 +408,19 @@ final class MTHClient {
     }
 
     private func readCatalog() throws -> MTHCatalog {
-        if channel?.transport == .udp {
-            for _ in 0..<3 {
-                do { return try snapshot(.udp) }
-                catch Failure.inconsistent { continue }
-                catch Failure.link { continue }
+        if channel?.transport == .tcp {
+            do { return try snapshot(.tcp) }
+            catch Failure.link {
+                onStage("TCP 目录读取中断，切换 UDP 核对槽位")
+                try handshake(.udp)
             }
-            try connect(tcpOnly: true)
         }
-        return try snapshot(.tcp)
+        for _ in 0..<2 {
+            do { return try snapshot(.udp) }
+            catch Failure.inconsistent { continue }
+            catch Failure.link { continue }
+        }
+        return try snapshot(.udp)
     }
 
     private func snapshot(_ transport: MTHTransport) throws -> MTHCatalog {
@@ -360,7 +474,9 @@ final class MTHClient {
                 result = try readCatalog()
             }
         } catch is CancellationError { throw CancellationError() }
-        catch { throw Failure.uncertain }
+        catch Failure.resource(let message) {
+            throw Failure.resource("操作结果待核实。\(message) 请先刷新槽位，避免重复操作。")
+        } catch { throw Failure.uncertain }
         guard matches(result) else { throw Failure.uncertain }
         return result
     }
@@ -382,7 +498,7 @@ final class MTHClient {
         guard op != .delete || catalog.active != slot else {
             throw Failure.invalid("请先切换到其他主题，再删除此槽位。")
         }
-        defer { close() }
+        defer { finishSession() }
         try connect()
         let current = try readCatalog()
         guard current.sequence == catalog.sequence, current.active == catalog.active,
@@ -411,7 +527,7 @@ final class MTHClient {
         }
         var label = Data(slug.utf8)
         label.append(Data(count: 20 - label.count))
-        defer { close() }
+        defer { finishSession() }
         try connect()
         let legacyReason = file.manual8Incompatibility
         func checkSize() throws {
@@ -424,7 +540,7 @@ final class MTHClient {
             guard total <= limit else { throw Failure.invalid("主题大小超过仪表上限 \(limit) 字节。") }
         }
         try checkSize()
-        guard let transport = channel?.transport else { throw Failure.invalid("尚未连接仪表主题服务。") }
+        guard var transport = channel?.transport else { throw Failure.invalid("尚未连接仪表主题服务。") }
         let recoveryLimit = 6
         var links = 0, restarts = 0, fullRetries = 0
         var slot = 0, offset = 0, chunkRetries = 0
@@ -467,10 +583,14 @@ final class MTHClient {
                     }
                 }
                 do {
-                    try handshake(transport)
+                    // Prefer TCP, with UDP as a backup after a failed TCP
+                    // handshake or repeated loss. Keep six shared attempts.
+                    let mode: MTHTransport = transport == .tcp && links % 2 == 1 ? .tcp : .udp
+                    try handshake(mode)
                     try checkSize()
                     try begin(resumingThrough: end)
-                    onStage("已核对断点，继续上传 \(offset)/\(total)")
+                    transport = mode
+                    onStage("已核对 \(mode.rawValue) 断点，继续上传 \(offset)/\(total)")
                     onReconnect(0, recoveryLimit)
                     return
                 } catch Failure.link {

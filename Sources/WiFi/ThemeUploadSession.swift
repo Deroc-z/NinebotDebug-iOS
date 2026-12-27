@@ -1,5 +1,30 @@
 import Foundation
 
+/// The socket client runs on a detached worker. Only the worker waits for
+/// revalidation. Abort on background cancellation or a stalled SSID check.
+private final class ThemeReconnectGate: @unchecked Sendable {
+    private let done = DispatchSemaphore(value: 0)
+    private var ok = false // written once, before signaling done
+
+    static func check(_ validate: @escaping @MainActor @Sendable () async -> Bool) throws {
+        let gate = ThemeReconnectGate()
+        let task = Task { @MainActor in
+            gate.ok = await validate()
+            gate.done.signal()
+        }
+        defer { task.cancel() }
+        for _ in 0..<100 {
+            try Task.checkCancellation()
+            if gate.done.wait(timeout: .now() + .milliseconds(50)) == .success {
+                try Task.checkCancellation()
+                if gate.ok { return }
+                break
+            }
+        }
+        throw BLEError.message("无法确认仍连接同一辆车和仪表热点，已停止主题操作。请重新连接并刷新槽位。")
+    }
+}
+
 /// Only retry failures that happen before the theme service receives any bytes.
 struct ThemeHotspotRecovery: LocalizedError, Identifiable {
     let id = UUID()
@@ -88,9 +113,17 @@ extension AppModel {
                 let trace: @Sendable (String) -> Void = { [weak self] stage in
                     Task { @MainActor in self?.appendLog("[NTM] " + stage) }
                 }
+                let verify: @MainActor @Sendable () async -> Bool = { [weak self] in
+                    guard let self, self.vehicleSession == session else { return false }
+                    do {
+                        try await self.upgradeNetwork.verify(hotspot, mode.verification)
+                        return !Task.isCancelled && self.vehicleSession == session
+                    } catch { return false }
+                }
                 let job = Task.detached(priority: .userInitiated) {
                     try Task.checkCancellation()
                     let channel = makeClient(host)
+                    channel.verifyReconnect = { try ThemeReconnectGate.check(verify) }
                     channel.onReconnect = { attempt, limit in
                         Task { @MainActor in reconnect(attempt, limit) }
                     }
