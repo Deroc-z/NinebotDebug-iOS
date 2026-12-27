@@ -12,11 +12,11 @@ trap 'rm -rf "$scratch"' EXIT
 verify_market8() (
   cd "$1"
   test "$(find . -type f ! -name .DS_Store | wc -l)" -eq 3
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW143_Market8_QEMU.bin)" -eq 4085944
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW143_Market8_QEMU.bin)" -eq 4049440
+  test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW145_Market8_QEMU.bin)" -eq 4106880
+  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW145_Market8_QEMU.bin)" -eq 4069448
   shasum -a 256 -c - <<'SHA256'
-9d313e56fc0e9456d74b6ba59518aa64e7898ae8ef6fe99a579ade4a9acbaaa5  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW143_Market8_QEMU.bin
-2d31ee28bb4e5b025a59c6a03a95e39bcfa4e9fe01fff059911ca255c9d47af0  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW143_Market8_QEMU.bin
+cbac645facd4864eebe5fa789420b7e817248196a7e7ef1c44331c864888e62f  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW145_Market8_QEMU.bin
+92ee4314c52c1ee4ad3756b6a13fa3f9c089fb6d6fa09346b869d5822ef9d05e  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW145_Market8_QEMU.bin
 c445f66e15fe0823146e03a1eed9c65522566da62d208f71bcbfc9af04ff8422  NOTICE-MiOSFlasher-MIT.txt
 SHA256
 )
@@ -34,7 +34,7 @@ for edition in regular shop; do
   (
     cd "$dest/ios"
     xcodegen generate
-    xcodebuild -jobs 3 -project NinebotDebug.xcodeproj -scheme NinebotDebug -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$dest/release" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
+    xcodebuild -jobs 2 -project NinebotDebug.xcodeproj -scheme NinebotDebug -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$dest/release" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build
   )
   app="$dest/release/Build/Products/Release-iphoneos/NinebotDebug.app"
   info="$app/Info.plist"

@@ -11,7 +11,10 @@ final class MarketCompatibilityTests: XCTestCase {
         for hash in required {
             XCTAssertTrue(NTMFile.market2Digests.contains(hash))
             XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(hash))
-            XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: hash)).contains("Build 143"))
+            let notice = try XCTUnwrap(NTMFile.marketFirmwareNotice(for: hash))
+            XCTAssertTrue(notice.contains("Build 143"))
+            XCTAssertTrue(notice.contains("Build 144"))
+            XCTAssertTrue(notice.contains("Build 145"))
             XCTAssertNil(NTMFile.marketFirmwareNotice(for: String(hash.dropLast()) + "0"))
         }
     }

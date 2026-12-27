@@ -75,7 +75,7 @@ extension NTMFile {
 
     static func marketFirmwareNotice(for digest: String) -> String? {
         if build143Market2Digests.contains(digest) {
-            return "请使用 Build 143 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
+            return "请使用 Build 143、Build 144 或 Build 145 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
         }
         if build137Market2Digests.contains(digest) {
             return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"
