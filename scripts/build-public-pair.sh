@@ -12,11 +12,11 @@ trap 'rm -rf "$scratch"' EXIT
 verify_market8() (
   cd "$1"
   test "$(find . -type f ! -name .DS_Store | wc -l)" -eq 3
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW152_Market8_QEMU.bin)" -eq 4115896
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW152_Market8_QEMU.bin)" -eq 4081464
+  test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW153_Market8_QEMU.bin)" -eq 4115904
+  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW153_Market8_QEMU.bin)" -eq 4081472
   shasum -a 256 -c - <<'SHA256'
-4b9057d26f88649af37e6da64ca624bfca8007cbbba9d6fba8e57af017f564de  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW152_Market8_QEMU.bin
-7d3a8789f93c59d982180d895a0af07f02fb908f42a1185e0545725b1ab16f7e  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW152_Market8_QEMU.bin
+668bdcb507b77eb29bec291f71ae6b91641382ea4346b84a00d50a6a2701f221  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW153_Market8_QEMU.bin
+d3d10f1749a4f308e9080218a7a5c7f2719ff1ed834ef7b73e1ee6da243c0aa1  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW153_Market8_QEMU.bin
 c445f66e15fe0823146e03a1eed9c65522566da62d208f71bcbfc9af04ff8422  NOTICE-MiOSFlasher-MIT.txt
 SHA256
 )

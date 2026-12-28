@@ -11,8 +11,13 @@ protocol MTHChannel: AnyObject {
     func close()
 }
 
+/// Optional, ordered TCP DATA requests only. Control operations remain single-flight.
+protocol MTHWindowChannel: MTHChannel {
+    func exchangeWindow(_ requests: [Data], timeout: TimeInterval, onReply: (Data) throws -> Void) throws
+}
+
 /// MTH1 主题服务。由一个后台任务串行使用，取消任务即可中断轮询。
-final class MTHSocket: MTHChannel {
+final class MTHSocket: MTHWindowChannel {
     static let themePort: UInt16 = 16869
     private static let magicAndVersion: [UInt8] = [0x4d, 0x54, 0x48, 0x31, 1]
     private static let frameSize = 24...1200
@@ -86,6 +91,10 @@ final class MTHSocket: MTHChannel {
             guard fcntl(fd, F_SETFL, O_NONBLOCK) == 0,
                   setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on,
                              socklen_t(MemoryLayout.size(ofValue: on))) == 0 else { throw Failure.io(errno) }
+            if transport == .tcp {
+                // Small control frames and the last short DATA must not wait behind a previous write.
+                _ = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, socklen_t(MemoryLayout.size(ofValue: on)))
+            }
             var peer = sockaddr_in()
             peer.sin_family = sa_family_t(AF_INET)
             peer.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -180,6 +189,45 @@ final class MTHSocket: MTHChannel {
         return data
     }
 
+    private func readTCP(until deadline: TimeInterval) throws -> Data {
+        let prefix = try read(4, until: deadline)
+        let count = prefix.reversed().reduce(0) { $0 << 8 | Int($1) }
+        guard Self.frameSize.contains(count) else { throw Failure.framing }
+        let response = try read(count, until: deadline)
+        guard response.starts(with: Self.magicAndVersion) else { throw Failure.framing }
+        return response
+    }
+
+    // One contiguous write, but each frame still has its own length, sequence and CRC.
+    // Limit the entire flight to one timeout. A partial stream may never be reused.
+    func exchangeWindow(_ requests: [Data], timeout: TimeInterval, onReply: (Data) throws -> Void) throws {
+        try Task.checkCancellation()
+        guard fd >= 0 else { throw Failure.closed }
+        guard timeout.isFinite, timeout > 0 else { throw Failure.timeout }
+        guard transport == .tcp, (2...16).contains(requests.count) else { throw Failure.framing }
+        let deadline = Self.now + timeout
+        var batch = Data(capacity: requests.count * 412)
+        for request in requests {
+            guard request.startIndex == 0, (25...408).contains(request.count),
+                  request.starts(with: Self.magicAndVersion), request[5] == 17,
+                  request[7] == 0 else { throw Failure.framing }
+            var size = UInt32(request.count).littleEndian
+            withUnsafeBytes(of: &size) { batch.append(contentsOf: $0) }
+            batch.append(request)
+        }
+        do {
+            try write(batch, until: deadline)
+            for _ in requests {
+                // Validate before reading the next reply. A rejection must not
+                // be hidden by a later timeout or EOF on this TCP stream.
+                try onReply(readTCP(until: deadline))
+            }
+        } catch {
+            close()
+            throw error
+        }
+    }
+
     private func reply(to request: Data, until deadline: TimeInterval) throws -> Data {
         while true {
             let response: Data
@@ -188,11 +236,7 @@ final class MTHSocket: MTHChannel {
                 // 多读一字节，避免把超长数据报截断后当作合法消息。
                 response = try read(Self.frameSize.upperBound + 1, until: deadline)
             case .tcp:
-                let prefix = try read(4, until: deadline)
-                let count = prefix.reversed().reduce(0) { $0 << 8 | Int($1) }
-                guard Self.frameSize.contains(count) else { throw Failure.framing }
-                response = try read(count, until: deadline)
-                guard response.starts(with: Self.magicAndVersion) else { throw Failure.framing }
+                response = try readTCP(until: deadline)
                 if response[8..<12] == request[8..<12], response[5] != request[5] | 0x80 {
                     throw Failure.framing
                 }

@@ -117,7 +117,7 @@ struct ThemeUploadView: View {
                 }.disabled(!enabled || file == nil)
             } header: { Text("上传主题") }
             footer: {
-                Text("连接仪表热点并确认上传后发送主题。优先使用 TCP，连接失败时尝试 UDP。请保持 App 在前台，断线后会核对本次接收的断点。")
+                Text("连接仪表热点并确认后上传。优先使用 TCP，支持连发的仪表每批最多 16 片，逐片确认。UDP 备用。请保持 App 在前台，断线后会核对断点。")
             }
             .disabled(sending != nil)
             ThemeStorageView(catalog: catalog, enabled: enabled, run: { start($0) })

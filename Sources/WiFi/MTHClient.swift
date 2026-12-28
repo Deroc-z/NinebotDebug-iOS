@@ -175,10 +175,7 @@ final class MTHClient {
         return String(data: field[..<end], encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func call(_ op: Operation, slot: Int = 0, offset: Int = 0, length: Int = 0,
-                      crc: UInt32 = 0, payload: Data = Data()) throws -> Reply {
-        try Task.checkCancellation()
-        guard let channel else { throw Failure.invalid("尚未连接仪表主题服务。") }
+    private func makePacket(_ op: Operation, slot: Int, offset: Int, length: Int, crc: UInt32, payload: Data) -> Data {
         sequence &+= 1
         var packet = Data("MTH1".utf8)
         packet.append(contentsOf: [1, op.rawValue, UInt8(slot), 0])
@@ -190,7 +187,14 @@ final class MTHClient {
         append(UInt32(length))
         append(crc)
         packet.append(payload)
+        return packet
+    }
 
+    private func call(_ op: Operation, slot: Int = 0, offset: Int = 0, length: Int = 0,
+                      crc: UInt32 = 0, payload: Data = Data()) throws -> Reply {
+        try Task.checkCancellation()
+        guard let channel else { throw Failure.invalid("尚未连接仪表主题服务。") }
+        let packet = makePacket(op, slot: slot, offset: offset, length: length, crc: crc, payload: payload)
         let timeout: TimeInterval
         switch op {
         case .hello: timeout = 1.2
@@ -215,8 +219,12 @@ final class MTHClient {
             throw Failure.link(error)
         }
         try Task.checkCancellation()
+        return try decode(bytes, for: packet, op: op, traceName: traceName())
+    }
+
+    private func decode(_ bytes: Data, for packet: Data, op: Operation, traceName: @autoclosure () -> String) throws -> Reply {
         guard (24...1200).contains(bytes.count), bytes.prefix(5) == packet.prefix(5),
-              bytes[5] == (op.rawValue | 0x80), Self.word(bytes, at: 8) == sequence else {
+              bytes[5] == (op.rawValue | 0x80), bytes[8..<12] == packet[8..<12] else {
             throw Failure.invalid("仪表主题应答与请求不符。")
         }
         guard bytes[7] == 0 else {
@@ -233,6 +241,45 @@ final class MTHClient {
         return Reply(slot: Int(bytes[6]), offset: Int(Self.word(bytes, at: 12)),
                      length: Int(Self.word(bytes, at: 16)), crc: Self.word(bytes, at: 20),
                      body: Data(bytes.dropFirst(24)))
+    }
+
+    private static let chunkSize = 384
+
+    /// Keep the stock MTH1 framing. No cumulative ACK or inferred success.
+    private func sendWindow(_ data: Data, slot: Int, start: Int, end: Int,
+                            using socket: MTHWindowChannel, didAccept: (Int) -> Void) throws {
+        var requests: [Data] = []
+        for pos in stride(from: start, to: end, by: Self.chunkSize) {
+            let chunk = data.subdata(in: pos..<min(end, pos + Self.chunkSize))
+            requests.append(makePacket(.data, slot: slot, offset: pos, length: chunk.count,
+                                       crc: NTMFile.crc(chunk), payload: chunk))
+        }
+        var next = 0
+        do {
+            try Task.checkCancellation()
+            try socket.exchangeWindow(requests, timeout: 3) { raw in
+                try Task.checkCancellation()
+                guard next < requests.count, raw.count == 24 else {
+                    throw Failure.invalid("主题分片应答数量或长度不符。")
+                }
+                let packet = requests[next]
+                let pos = Int(Self.word(packet, at: 12))
+                let ack = try decode(Data(raw), for: packet, op: .data, traceName: "DATA 字节偏移 \(pos)")
+                guard ack.slot == slot, ack.offset == pos + packet.count - 24 else {
+                    throw Failure.invalid("主题分片应答的槽位或偏移量不符。")
+                }
+                next += 1
+                didAccept(ack.offset)
+            }
+        } catch is CancellationError { throw CancellationError() }
+        catch let error as Failure { throw error }
+        catch {
+            onStage("DATA 连发失败，偏移 \(start)，错误码 \((error as NSError).code)")
+            guard MTHSocket.canReconnect(after: error) else { throw error }
+            throw Failure.link(error)
+        }
+        try Task.checkCancellation()
+        guard next == requests.count else { throw Failure.invalid("主题分片应答数量不符。") }
     }
 
     private func close() {
@@ -745,15 +792,17 @@ final class MTHClient {
             guard (0..<8).contains(reply.slot), reply.offset <= total else {
                 throw Failure.invalid("仪表分配的主题槽位或断点异常。")
             }
-            // 一次只发一片。丢应答时只有未收到或已收到这两种合法位置。
-            if let end, reply.slot != slot || (reply.offset != offset && reply.offset != end) {
+            // Only boundaries of DATA frames from the last flight are valid on reconnect.
+            // The file's last short frame is the sole exception to the 384-byte stride.
+            if let end, reply.slot != slot || reply.offset < offset || reply.offset > end ||
+                (reply.offset != end && (reply.offset - offset) % Self.chunkSize != 0) {
                 onStage("BEGIN 断点变化，原槽 \(slot + 1) 已确认 \(offset)，回复槽 \(reply.slot + 1) 偏移 \(reply.offset)")
                 throw Failure.invalid("接收槽位或断点已改变，已停止续传。请重新核对仪表和主题槽位。")
             }
             slot = reply.slot
             offset = reply.offset
             onStage("BEGIN 槽位 \(slot + 1)，断点 \(offset)/\(total)，每片 384 字节")
-            chunkRetries = 0
+            if end == nil { chunkRetries = 0 }
             report()
         }
         func recover(through end: Int) throws {
@@ -791,27 +840,75 @@ final class MTHClient {
             onStage("DATA 已达重连上限，已确认 \(offset)/\(total)，未提交")
             throw Failure.invalid("主题上传中断，已确认 \(offset)/\(total) 字节，已重连 \(links) 次。请保持仪表接收页打开，核对热点后选择同一文件重试。")
         }
+        // A1 receivers process multiple DATA frames per tick. Grow the TCP
+        // window only after clean replies. Never retry an explicit batch NACK.
+        var window = 4, cleanWindows = 0
+        func windowChannel() -> MTHWindowChannel? {
+            guard market2, helloCapability == 0xA1, transport == .tcp else { return nil }
+            return channel as? MTHWindowChannel
+        }
+        func backOff() {
+            cleanWindows = 0
+            window = window > 4 ? window / 2 : 1
+        }
         while true {
             try begin()
+            let started = now, initial = offset
+            var previousWindow = 0, lastBucket = offset * 4 / total
+            onStage("DATA \(transport.rawValue) " + (windowChannel() != nil ? "自适应连发，逐片确认" : "逐片发送"))
             while offset < total {
-                let end = min(offset + 384, total)
-                let chunk = file.data.subdata(in: offset..<end)
+                try Task.checkCancellation()
+                let link = windowChannel()
+                let count = link == nil ? 1 : window
+                if previousWindow != count {
+                    onStage("DATA \(transport.rawValue) 每批最多 \(count) 片")
+                    previousWindow = count
+                }
+                let end = min(offset + Self.chunkSize * count, total)
+                let sentAt = now
+                let isBatch = end - offset > Self.chunkSize
                 do {
-                    let ack = try call(.data, slot: slot, offset: offset, length: chunk.count,
-                                       crc: NTMFile.crc(chunk), payload: chunk)
-                    guard ack.slot == slot, ack.offset == end else {
-                        throw Failure.invalid("主题分片应答的槽位或偏移量不符。")
+                    if let link, isBatch {
+                        try sendWindow(file.data, slot: slot, start: offset, end: end, using: link) { offset = $0 }
+                    } else {
+                        let chunk = file.data.subdata(in: offset..<end)
+                        let ack = try call(.data, slot: slot, offset: offset, length: chunk.count,
+                                           crc: NTMFile.crc(chunk), payload: chunk)
+                        guard ack.slot == slot, ack.offset == end else {
+                            throw Failure.invalid("主题分片应答的槽位或偏移量不符。")
+                        }
                     }
+                    try Task.checkCancellation()
                     offset = end
                     chunkRetries = 0
                     report()
-                } catch Failure.refused(5) where chunkRetries < 5 {
+                    if link != nil {
+                        let elapsed = now - sentAt
+                        if elapsed > 1.5 && window > 4 {
+                            backOff()
+                        } else if elapsed < 1 {
+                            cleanWindows += 1
+                            if cleanWindows >= (window == 1 ? 8 : 2) {
+                                window = min(16, max(4, window * 2))
+                                cleanWindows = 0
+                            }
+                        } else { cleanWindows = 0 }
+                    }
+                    if offset * 4 / total > lastBucket {
+                        lastBucket = offset * 4 / total
+                        let seconds = max(0.001, now - started)
+                        let rate = Double(offset - initial) / seconds / 1024
+                        onStage(String(format: "DATA 已确认 %d/%d 字节，%.1f 秒，平均 %.1f KiB/s", offset, total, seconds, rate))
+                    }
+                } catch Failure.refused(5) where !isBatch && chunkRetries < 5 {
                     chunkRetries += 1
-                } catch Failure.refused(1) where restarts < 2 {
+                } catch Failure.refused(1) where !isBatch && restarts < 2 {
+                    backOff()
                     restarts += 1
                     do { try begin(resumingThrough: end) }
                     catch Failure.link { try recover(through: end) }
                 } catch Failure.link {
+                    backOff()
                     try recover(through: end)
                 }
             }
