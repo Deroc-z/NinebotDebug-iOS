@@ -5,6 +5,96 @@ import UIKit
 
 final class FirmwareSelectionTests: XCTestCase {
     @MainActor
+    private func disableProtection(_ model: AppModel) throws {
+        model.requestBatteryProtection(false)
+        let prompt = try XCTUnwrap(model.confirm)
+        XCTAssertTrue(prompt.destructive)
+        XCTAssertEqual(model.batteryProtection, .enabled)
+        model.confirm = nil
+        prompt.onConfirm()
+        XCTAssertEqual(model.batteryProtection, .disabled)
+    }
+
+    @MainActor
+    func testDisablingBatteryProtectionRequiresConfirmationPerConnection() async throws {
+        let model = vehicle("1RDA", authenticated: false)
+        XCTAssertEqual(model.batteryProtection, .enabled)
+        model.requestBatteryProtection(false)
+        XCTAssertNil(model.confirm)
+        model.authenticated = true
+        let first = try XCTUnwrap(model.vehicleSession)
+        model.requestBatteryProtection(false)
+        let cancel = try XCTUnwrap(model.confirm)
+        model.confirm = nil
+        cancel.onCancel?()
+        cancel.onConfirm()
+        XCTAssertEqual(model.batteryProtection, .enabled)
+        try disableProtection(model)
+        model.busy = true
+        model.requestBatteryProtection(true)
+        XCTAssertEqual(model.batteryProtection, .disabled)
+        model.busy = false
+        model.requestBatteryProtection(true)
+        XCTAssertEqual(model.batteryProtection, .enabled)
+        try disableProtection(model)
+        let next = UUID()
+        model.client.onIdentity?(first.deviceID, try XCTUnwrap(model.identity), next)
+        model.client.onAuthenticated?(next)
+        XCTAssertNotNil(model.vehicleSession)
+        XCTAssertEqual(model.batteryProtection, .enabled)
+        model.requestBatteryProtection(false)
+        let stale = try XCTUnwrap(model.confirm)
+        model.client.onDisconnected?(first.deviceID, "test")
+        stale.onConfirm()
+        XCTAssertNil(model.vehicleSession)
+        XCTAssertEqual(model.batteryProtection, .enabled)
+    }
+
+    @MainActor
+    func testBatteryOverrideDoesNotBypassMissingVehicleBatteryOnWiFi() async throws {
+        let link = UpgradeHotspotStub()
+        let model = vehicle("1RDA", network: link.network)
+        try disableProtection(model)
+        model.requestWrite(.tftStock, transport: .wifi)
+        let prompt = try await waitForHotspotPrompt(model)
+        XCTAssertTrue(prompt.message.contains("低电量保护已关闭"))
+        prompt.onConfirm()
+        try await waitUntilIdle(model)
+        XCTAssertEqual(link.events, ["read","join","verify","leave"])
+        XCTAssertEqual(model.stage, "已阻止写入")
+        XCTAssertFalse(model.logLines.contains { $0.contains("开始写入") })
+    }
+
+    @MainActor
+    func testChangesInProtectionInvalidateWriteConfirmations() async throws {
+        let model = vehicle("1RDA")
+        try disableProtection(model)
+        let session = try XCTUnwrap(model.vehicleSession)
+        model.batteryProfile.record(try XCTUnwrap(BfgProfile(raw: 0xA0)), readings: BfgReadings(), for: session)
+        model.batteryProfile.select(capacityMAh: 20_000)
+        let profile = try XCTUnwrap(BatteryProfileConfirmation(model.batteryProfile, session: session, restore: false,
+                                                              protection: model.batteryProtection))
+        model.requestDiagnostic(try DiagnosticFrame(hex: "5AA5013E01021201"))
+        let diagnostic = try XCTUnwrap(model.confirm)
+        XCTAssertTrue(diagnostic.message.contains("低电量保护已关闭"))
+        model.confirm = nil
+        model.requestWrite(.disStock)
+        let dis = try XCTUnwrap(model.confirm)
+        XCTAssertTrue(dis.message.contains("低电量保护已关闭"))
+        model.confirm = nil
+        model.requestBatteryProtection(true)
+        diagnostic.onConfirm()
+        XCTAssertFalse(model.busy)
+        model.confirmBatteryProfileWrite(profile)
+        XCTAssertFalse(model.busy)
+        XCTAssertNotNil(model.alert)
+        dis.onConfirm()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertNil(model.confirm)
+        XCTAssertFalse(model.busy)
+    }
+
+    @MainActor
     func testManualHotspotRetryShowsTargetOnlyForThisAttempt() async throws {
         let link = UpgradeHotspotStub()
         let model = vehicle("1RDA", network: link.network)

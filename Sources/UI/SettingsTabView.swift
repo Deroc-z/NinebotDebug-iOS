@@ -69,6 +69,30 @@ struct SettingsTabView: View {
                     Text("外观与安全")
                 }
 
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { model.batteryProtection == .enabled },
+                        set: { model.requestBatteryProtection($0) }
+                    )) {
+                        Label {
+                            Text("低电量保护")
+                        } icon: {
+                            IconTile(symbol: "battery.25", tint: model.batteryProtection == .enabled ? .green : .orange)
+                        }
+                    }
+                    .disabled(model.vehicleSession == nil || !model.isOperationIdle || model.confirm != nil)
+                    .accessibilityIdentifier("lowBatteryProtection")
+                } header: {
+                    Text("写入保护")
+                } footer: {
+                    if model.batteryProtection == .enabled {
+                        Text("车辆电量不高于 \(FirmwareWriteBattery.cutoff)% 时，禁止写入 DIS、TFT、电池档位和诊断寄存器。连接车辆并完成认证后可调整。")
+                    } else {
+                        Text(model.batteryProtection.warning + "断开后自动恢复保护。")
+                            .foregroundStyle(.orange)
+                    }
+                }
+
                 #if THEME_STORE
                 MarketCoverSettings()
                 #endif

@@ -201,7 +201,52 @@ final class AppModel: ObservableObject {
     @Published var deviceTitle = "未连接"
     @Published var deviceMeta = "点击「扫描车辆」查找附近的九号仪表"
     @Published var connected = false
-    @Published var authenticated = false
+    @Published var authenticated = false {
+        didSet {
+            if !authenticated {
+                lowBatteryOverride = nil
+                pendingBatteryOverride = nil
+            }
+        }
+    }
+    // 仅绑定本次认证的车辆，不持久化，也不随断点记录恢复。
+    @Published private var lowBatteryOverride: VehicleSession?
+    private var pendingBatteryOverride: UUID?
+
+    var batteryProtection: WriteBatteryProtection {
+        guard let session = vehicleSession, lowBatteryOverride == session else { return .enabled }
+        return .disabled
+    }
+
+    func requestBatteryProtection(_ enabled: Bool) {
+        guard isOperationIdle, confirm == nil, let session = vehicleSession else { return }
+        if enabled {
+            pendingBatteryOverride = nil
+            lowBatteryOverride = nil
+            appendLog("[电量] 已恢复低电量保护")
+            return
+        }
+        guard batteryProtection == .enabled else { return }
+        let request = UUID()
+        pendingBatteryOverride = request
+        confirm = ConfirmState(
+            title: "本次连接关闭低电量保护？",
+            message: "即使车辆报告 0% 到 \(FirmwareWriteBattery.cutoff)%，也可写入 DIS、TFT、电池档位和诊断寄存器。计量模块电量未知时也可设置档位。仍须读到有效的车辆电量。\n\n写入时断电可能导致仪表无法启动。请先核实实际电量。断开连接后自动恢复保护。",
+            confirmLabel: "仅本次连接关闭", destructive: true,
+            onConfirm: { [weak self] in
+                guard let self, self.pendingBatteryOverride == request else { return }
+                self.pendingBatteryOverride = nil
+                guard self.isOperationIdle, self.vehicleSession == session else { return }
+                self.lowBatteryOverride = session
+                self.appendLog("[电量] 用户已关闭本次连接的低电量保护，仍检查车辆电量读数是否有效")
+            },
+            onCancel: { [weak self] in
+                guard self?.pendingBatteryOverride == request else { return }
+                self?.pendingBatteryOverride = nil
+            }
+        )
+    }
+
     @Published var batteryProfile = BatteryProfileState()
     @Published var diagnosticReply = ""
     @Published var diagnosticStatus = ""
@@ -916,7 +961,7 @@ final class AppModel: ObservableObject {
         }
         if tftTransport == .wifi {
             // 点写入只请求连接。保留文件、车型和风险提示，到热点核对通过后再确认升级。
-            let notice = [request.title, request.message, targetInstructions,
+            let notice = selection.protection.confirmationPrefix + [request.title, request.message, targetInstructions,
                           "升级时请保持 App 在前台，保持车辆供电。写错板型或断电可能导致仪表无法启动。"]
                 .joined(separator: "\n\n")
             executeWrite(kind, selection: selection, tftTransport: .wifi,
@@ -925,7 +970,7 @@ final class AppModel: ObservableObject {
         }
         confirm = ConfirmState(
             title: "确认写入：\(request.title)",
-            message: (warning.map { $0 + "\n\n" } ?? "") + request.message + transportInstructions,
+            message: selection.protection.confirmationPrefix + (warning.map { $0 + "\n\n" } ?? "") + request.message + transportInstructions,
             confirmLabel: "继续",
             destructive: true,
             onConfirm: { [weak self] in
@@ -937,7 +982,7 @@ final class AppModel: ObservableObject {
                           self.validateWrite(kind) else { return }
                     self.confirm = ConfirmState(
                         title: "二次确认",
-                        message: "\(request.title)\n\n\(targetInstructions) 写入时保持车辆供电。写错板型或断电可能导致仪表无法启动。",
+                        message: selection.protection.confirmationPrefix + "\(request.title)\n\n\(targetInstructions) 写入时保持车辆供电。写错板型或断电可能导致仪表无法启动。",
                         confirmLabel: tftTransport.map { "通过 \($0.rawValue) 写入" } ?? "确认写入",
                         destructive: true,
                         onConfirm: { [weak self] in
@@ -952,6 +997,7 @@ final class AppModel: ObservableObject {
 
     private struct WriteSelection: Equatable {
         let requestID: UUID
+        let protection: WriteBatteryProtection
         let profile: FirmwareProfile
         let deviceID: UUID?
         let connectionGeneration: UUID
@@ -967,7 +1013,8 @@ final class AppModel: ObservableObject {
         case .customTFT: custom = customTFT
         default: custom = nil
         }
-        return WriteSelection(requestID: writeRequestID, profile: profile, deviceID: connectedDeviceID, connectionGeneration: connectionGeneration,
+        return WriteSelection(requestID: writeRequestID, protection: batteryProtection, profile: profile,
+                              deviceID: connectedDeviceID, connectionGeneration: connectionGeneration,
                               serial: identity?.serial,
                               customName: custom?.name, customData: custom?.data)
     }
@@ -1121,8 +1168,9 @@ final class AppModel: ObservableObject {
         guard currentSelection() else {
             throw BLEError.message("车辆或固件方案已改变，请重新确认后再写入")
         }
-        let percent = try FirmwareWriteBattery.checkedPercentage(reading.percentage)
-        appendLog("[电量] 车辆电量 \(percent)%，允许写入")
+        let percent = try FirmwareWriteBattery.checkedPercentage(reading.percentage, protection: selection.protection)
+        let reason = selection.protection == .enabled ? "允许写入" : "本次连接已关闭低电量保护"
+        appendLog("[电量] 车辆电量 \(percent)%，\(reason)")
         return reading.connection
     }
 

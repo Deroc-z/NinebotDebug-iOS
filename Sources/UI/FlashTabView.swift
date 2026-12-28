@@ -542,9 +542,14 @@ struct FlashTabView: View {
             Text(selectedBoard == .dis ? "DIS 仪表写入" : "TFT 彩屏写入 · 板 0x23")
         } footer: {
             if model.authenticated {
-                Text(model.selfTestOK == true
-                     ? "文件校验通过不代表车型兼容。请核对仪表型号和固件版本，车辆电量须高于 \(FirmwareWriteBattery.cutoff)%。"
-                     : "协议自检未通过，写入不可用。请在「设置」中运行协议自检。")
+                if model.selfTestOK != true {
+                    Text("协议自检未通过，写入不可用。请在「设置」中运行协议自检。")
+                } else if model.batteryProtection == .disabled {
+                    Text(model.batteryProtection.warning + "请核对仪表型号和固件版本。")
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("文件校验通过不代表车型兼容。请核对仪表型号和固件版本，车辆电量须高于 \(FirmwareWriteBattery.cutoff)%。")
+                }
             } else {
                 Text("可先选择车型或本地文件，认证后才能写入。")
             }
