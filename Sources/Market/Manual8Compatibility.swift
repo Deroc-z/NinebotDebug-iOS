@@ -59,8 +59,9 @@ extension NTMFile {
     static let build148Market2Digests: Set<String> = [
         "23e01e9df02c0797884f758d03a3dc650eac266b5e0197df6a046af72909599a", // vortice_v12
     ]
+    static let redSeaV43Digest = "9c1b958c4ff7713a1aef0f7b8f2645c3af1e6aa7ee12735370eff0693fb5e6be"
     static let revisionSpecificDigests = build137Market2Digests
-        .union(build143Market2Digests).union(build148Market2Digests)
+        .union(build143Market2Digests).union(build148Market2Digests).union([redSeaV43Digest])
 
     /// File names and community metadata can change independently of the actual program.
     static let market2Digests: Set<String> = revisionSpecificDigests.union([
@@ -80,6 +81,9 @@ extension NTMFile {
     static let market2Reason = "该主题需要 MKT2 商店八槽版。请核对仪表接收端版本，未发送主题。"
 
     static func marketFirmwareNotice(for digest: String) -> String? {
+        if digest == redSeaV43Digest {
+            return "赤潮Ⅳ.3 需要新版 MKT2。2.6.2 请用 Build 149 商店版内置的仪表固件，避免充电切换时卡住。2.5.17 可用 Build 148 的对应版本。仅更新 App 无法升级仪表。"
+        }
         if build148Market2Digests.contains(digest) {
             return "此版本的 VORTICE V12 需要 Build 148 商店版内置的对应仪表固件或已确认兼容的版本。仅更新 App 无法升级仪表。"
         }
@@ -87,7 +91,7 @@ extension NTMFile {
             return "建议使用 Build 148 商店版内置的对应仪表固件，避免扫光动画遮挡车速数字。"
         }
         if build143Market2Digests.contains(digest) {
-            return "请使用 Build 143 至 148 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
+            return "请使用 Build 143 至 149 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
         }
         if build137Market2Digests.contains(digest) {
             return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"

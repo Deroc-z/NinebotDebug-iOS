@@ -13,10 +13,10 @@ verify_market8() (
   cd "$1"
   test "$(find . -type f ! -name .DS_Store | wc -l)" -eq 3
   test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW148_Market8_QEMU.bin)" -eq 4111192
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW148_Market8_QEMU.bin)" -eq 4072136
+  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW149_Market8_QEMU.bin)" -eq 4072440
   shasum -a 256 -c - <<'SHA256'
 0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW148_Market8_QEMU.bin
-1b39c1a74a1e16cade256b6060e93fdf498a9790b1d36d577eda161be1882479  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW148_Market8_QEMU.bin
+e4cd055d3855b912fb80b77d88ff5b91165bd7b18637cc9d2151597fc0ba6776  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW149_Market8_QEMU.bin
 c445f66e15fe0823146e03a1eed9c65522566da62d208f71bcbfc9af04ff8422  NOTICE-MiOSFlasher-MIT.txt
 SHA256
 )

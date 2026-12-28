@@ -2,6 +2,19 @@ import XCTest
 @testable import NinebotDebug
 
 final class MarketCompatibilityTests: XCTestCase {
+    func testRedSeaV43RequiresNewerMKT2OnlyForTheVerifiedOriginal() throws {
+        let digest = "9c1b958c4ff7713a1aef0f7b8f2645c3af1e6aa7ee12735370eff0693fb5e6be"
+        XCTAssertTrue(NTMFile.market2Digests.contains(digest))
+        XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(digest))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: digest)).contains("Build 148"))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: digest)).contains("Build 149"))
+        let v41 = "c559ef74cf57e74aed892e55b084d9abd3b4ed1b32246256cb3c0d707cd051af"
+        XCTAssertTrue(NTMFile.market2Digests.contains(v41))
+        XCTAssertFalse(NTMFile.revisionSpecificDigests.contains(v41))
+        XCTAssertNil(NTMFile.marketFirmwareNotice(for: v41))
+        XCTAssertFalse(NTMFile.market2Digests.contains(String(digest.dropLast()) + "0"))
+    }
+
     func testVorticeSpeedSourceRequiresUpdatedReceiverOnlyForTestedRevision() throws {
         let vortice = "23e01e9df02c0797884f758d03a3dc650eac266b5e0197df6a046af72909599a"
         let asuna = "70f757d3e6687dbc96f56ace361eca148474d8e1eca67d0c83c6a1ec5bdd85ae"
@@ -33,7 +46,7 @@ final class MarketCompatibilityTests: XCTestCase {
             XCTAssertTrue(NTMFile.market2Digests.contains(hash))
             XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(hash))
             let notice = try XCTUnwrap(NTMFile.marketFirmwareNotice(for: hash))
-            XCTAssertTrue(notice.contains("Build 143 至 148"))
+            XCTAssertTrue(notice.contains("Build 143 至 149"))
             XCTAssertNil(NTMFile.marketFirmwareNotice(for: String(hash.dropLast()) + "0"))
         }
     }

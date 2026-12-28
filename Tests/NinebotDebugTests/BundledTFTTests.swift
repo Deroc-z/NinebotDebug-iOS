@@ -163,12 +163,20 @@ final class BundledTFTTests: XCTestCase {
         }
     }
 
+    func testBuild148ImportedTFTKeepsItsOriginalLabelAndBoard() throws {
+        let digest = "1b39c1a74a1e16cade256b6060e93fdf498a9790b1d36d577eda161be1882479"
+        let label = try XCTUnwrap(FirmwareCatalog.externalFirmwareLabel(sha256: digest, isTFT: true))
+        XCTAssertTrue(label.contains("2.6.2") && label.contains("Build 148"))
+        XCTAssertFalse(label.contains("Build 149"))
+        XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: digest, isTFT: false))
+    }
+
     func testMarket8KnownHashesAndShopOnlyPackaging() throws {
         let cases: [(FirmwareAsset, String, Int, String)] = [
             (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW148_Market8_QEMU.bin",
              4_111_192, "0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a"),
-            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW148_Market8_QEMU.bin",
-             4_072_136, "1b39c1a74a1e16cade256b6060e93fdf498a9790b1d36d577eda161be1882479")
+            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW149_Market8_QEMU.bin",
+             4_072_440, "e4cd055d3855b912fb80b77d88ff5b91165bd7b18637cc9d2151597fc0ba6776")
         ]
         for (asset, name, size, hash) in cases {
             XCTAssertEqual(asset.fileName, name)
@@ -176,7 +184,7 @@ final class BundledTFTTests: XCTestCase {
             XCTAssertEqual(asset.size, size)
             XCTAssertTrue(asset.thirdParty)
             XCTAssertTrue(asset.label.contains("八槽主题上传"))
-            XCTAssertTrue(asset.label.contains("Build 148"))
+            XCTAssertTrue(asset.label.contains(name.contains("2.6.2") ? "Build 149" : "Build 148"))
             XCTAssertTrue(asset.label.contains("真彩主表"))
             XCTAssertTrue(asset.label.contains("投屏小窗"))
             XCTAssertEqual(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: true), asset.label)
