@@ -122,8 +122,8 @@ struct MarketCatalog: Decodable, Sendable {
     }
     private let themes: [Entry]
     static let vendor = [
-        URL(string: "https://raw.githubusercontent.com/ampm801031-ux/ninebot-tft-miui-firmware/59565c57b491f58cb254a01d3eed24af0887ca40/themes/")!,
-        URL(string: "https://github.com/ampm801031-ux/ninebot-tft-miui-firmware/releases/download/v1.7.0/")!
+        URL(string: "https://raw.githubusercontent.com/ampm801031-ux/ninebot-tft-miui-firmware/7ff41ca6288c31ba2296f0645461d5fc3d3734e0/themes/")!,
+        URL(string: "https://github.com/ampm801031-ux/ninebot-tft-miui-firmware/releases/download/v1.7.1/")!
     ]
 
     static func decode(_ data: Data, source: MarketSource = .repository) throws -> [MarketTheme] {

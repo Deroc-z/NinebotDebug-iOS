@@ -60,13 +60,14 @@ extension NTMFile {
         "23e01e9df02c0797884f758d03a3dc650eac266b5e0197df6a046af72909599a", // vortice_v12
     ]
     static let redSeaV43Digest = "9c1b958c4ff7713a1aef0f7b8f2645c3af1e6aa7ee12735370eff0693fb5e6be"
+    static let xiaomi171Digest = "d20ff38a8a3e098bbc0066a6718031218421d859d4eeade8c3e95005c401bf05"
     static let revisionSpecificDigests = build137Market2Digests
-        .union(build143Market2Digests).union(build148Market2Digests).union([redSeaV43Digest])
+        .union(build143Market2Digests).union(build148Market2Digests).union([redSeaV43Digest, xiaomi171Digest])
 
     /// File names and community metadata can change independently of the actual program.
     static let market2Digests: Set<String> = revisionSpecificDigests.union([
         "70f757d3e6687dbc96f56ace361eca148474d8e1eca67d0c83c6a1ec5bdd85ae", // sao_asuna_live
-        "6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868", // xiaomi_os
+        "6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868", // xiaomi_os 1.7.0
         "6c7fb59516074534d0b3b14eaca3068e937c5e8960c2eaea07be3344538711ac", // event_horizon
         "1ce1e802e5daa19d5df0bfbd476d4227a0d5798b4eba1dee0f82da47b3bfb6bb", // crimson_glitch
         "e31530c459e474f3ba395fb63f288000fc1b29cf418f583811457212115b0354", // chuunibyou_r30
@@ -81,6 +82,9 @@ extension NTMFile {
     static let market2Reason = "该主题需要 MKT2 商店八槽版。请核对仪表接收端版本，未发送主题。"
 
     static func marketFirmwareNotice(for digest: String) -> String? {
+        if digest == xiaomi171Digest {
+            return "Xiaomi OS 1.7.1 需要 Build 155 起的商店版八槽仪表固件。旧版 MKT2 也可能拒绝此主题。仅更新 App 无法升级仪表。"
+        }
         if digest == redSeaV43Digest {
             return "赤潮Ⅳ.3 需要新版 MKT2。请核对商店版八槽仪表固件。2.6.2 从 Build 149 起修复充电切换卡顿，2.5.17 从 Build 148 起支持此主题。仅更新 App 无法升级仪表。"
         }

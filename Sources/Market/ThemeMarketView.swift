@@ -100,7 +100,7 @@ struct ThemeMarketView: View {
                 }
                 Section {
                     Link("仓库主题与作者说明", destination: URL(string: "https://github.com/Boos4721/MiOSFlasher/tree/main/themes")!)
-                    Link("参考主题来源", destination: URL(string: "https://github.com/ampm801031-ux/ninebot-tft-miui-firmware/releases/tag/v1.7.0")!)
+                    Link("参考主题来源", destination: URL(string: "https://github.com/ampm801031-ux/ninebot-tft-miui-firmware/releases/tag/v1.7.1")!)
                 } footer: {
                     Text("社区投稿来自 MiOS 用户，下载校验后可离线预览。选用主题后仍需单独确认上传。")
                 }

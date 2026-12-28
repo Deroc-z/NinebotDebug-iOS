@@ -513,23 +513,39 @@ enum FirmwareCatalog {
 
     // 两版都按完整哈希识别外部文件。仅商店版把这两个包放入版本列表和应用资源。
     static let mmax2TftMarket8_262 = FirmwareAsset(
-        fileName: "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW154_Market8_QEMU.bin",
+        fileName: "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW155_Market8_QEMU.bin",
+        sha256: "97571fa70ffdef4886c80ffbcfcc5e2f39fc922f9eed58cab64e0dee733b3b1e",
+        storage: .encryptedTFT,
+        size: 4_081_808, label: "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 155，测试版）",
+        thirdParty: true, tftVersion: "2.6.2"
+    )
+
+    static let mmax2TftMarket8_257 = FirmwareAsset(
+        fileName: "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW155_Market8_QEMU.bin",
+        sha256: "0459c7b8c897e0db94acf1f4d37dda149ac31c575a00bc45f8220ae8611bf5e1",
+        storage: .encryptedTFT,
+        size: 4_115_888, label: "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 155，M3 95C 参考测试版）",
+        thirdParty: true, tftVersion: "2.5.17"
+    )
+
+    // Identify old imports by their own hash so renamed MKT1 and previous MKT2 files retain
+    // the same model, board, authentication and confirmation checks.
+    static let previousBuild154_262 = FirmwareAsset(
+        fileName: "MKT2_154_262.bin",
         sha256: "8dc3b83b9bdb56d9e8cee06d0f5092bb26edb3e87670b8cfbe910b53600aae4c",
         storage: .encryptedTFT,
         size: 4_081_848, label: "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 154，测试版）",
         thirdParty: true, tftVersion: "2.6.2"
     )
 
-    static let mmax2TftMarket8_257 = FirmwareAsset(
-        fileName: "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW153_Market8_QEMU.bin",
+    static let previousBuild153_257 = FirmwareAsset(
+        fileName: "MKT2_153_257.bin",
         sha256: "668bdcb507b77eb29bec291f71ae6b91641382ea4346b84a00d50a6a2701f221",
         storage: .encryptedTFT,
         size: 4_115_904, label: "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 153，M3 95C 参考测试版）",
         thirdParty: true, tftVersion: "2.5.17"
     )
 
-    // Identify old imports by their own hash so renamed MKT1 and previous MKT2 files retain
-    // the same model, board, authentication and confirmation checks.
     static let previousBuild153_262 = FirmwareAsset(
         fileName: "MKT2_153_262.bin",
         sha256: "d3d10f1749a4f308e9080218a7a5c7f2719ff1ed834ef7b73e1ee6da243c0aa1",
@@ -664,7 +680,7 @@ enum FirmwareCatalog {
             thirdParty: true, tftVersion: "2.6.2"
         ),
     ]
-    static let priorMarket8Assets = [previousBuild153_262] + previousBuild152 + previousBuild151 + previousBuild150 + previousPageAssets + previousBuild148 + previousBuild147 + previousBuild146 + previousBuild145 + [
+    static let priorMarket8Assets = [previousBuild154_262, previousBuild153_257, previousBuild153_262] + previousBuild152 + previousBuild151 + previousBuild150 + previousPageAssets + previousBuild148 + previousBuild147 + previousBuild146 + previousBuild145 + [
         FirmwareAsset(fileName: "MKT2_144_257.bin",
                       sha256: "a2013398b03dfe53fea980af3e5b6ef0627c9795f630907790056febde5921c2",
                       storage: .encryptedTFT, size: 4_091_920,

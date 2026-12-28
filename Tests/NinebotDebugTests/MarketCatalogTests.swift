@@ -107,6 +107,19 @@ final class MarketCatalogTests: XCTestCase {
 }
 
 extension MarketCatalogTests {
+    func testFeaturedDownloadsMatchPinnedReleaseAndKeepLegacyXiaomiGuard() throws {
+        let vendor = MarketCatalog.featured.filter(\.isVendor)
+        XCTAssertEqual(vendor.count, 4)
+        for theme in vendor {
+            XCTAssertTrue(theme.downloadURLs.contains { $0.path.hasSuffix("/releases/download/v\(theme.version)/\(theme.download)") })
+        }
+        let xiaomi = try XCTUnwrap(vendor.first { $0.id == "xiaomi_os" })
+        XCTAssertEqual(xiaomi.sha256, "d20ff38a8a3e098bbc0066a6718031218421d859d4eeade8c3e95005c401bf05")
+        XCTAssertTrue(NTMFile.revisionSpecificDigests.contains(xiaomi.sha256))
+        XCTAssertTrue(try XCTUnwrap(NTMFile.marketFirmwareNotice(for: xiaomi.sha256)).contains("Build 155"))
+        XCTAssertTrue(NTMFile.market2Digests.contains("6bfce2b6486d51de5bfbf761a129de78b257e4d16bc8621b65090e365d2e3868"))
+    }
+
     func testOnlyXiaomiAmongFeaturedRequiresMarket2() throws {
         let catalog = MarketCatalog.featured
         XCTAssertEqual(catalog.filter { NTMFile.market2Digests.contains($0.sha256) }.map(\.id), ["xiaomi_os"])
