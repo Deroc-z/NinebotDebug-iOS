@@ -82,16 +82,16 @@ extension NTMFile {
 
     static func marketFirmwareNotice(for digest: String) -> String? {
         if digest == redSeaV43Digest {
-            return "赤潮Ⅳ.3 需要新版 MKT2。2.6.2 请用 Build 149 商店版内置的仪表固件，避免充电切换时卡住。2.5.17 可用 Build 148 的对应版本。仅更新 App 无法升级仪表。"
+            return "赤潮Ⅳ.3 需要新版 MKT2。请核对商店版八槽仪表固件。2.6.2 从 Build 149 起修复充电切换卡顿，2.5.17 从 Build 148 起支持此主题。仅更新 App 无法升级仪表。"
         }
         if build148Market2Digests.contains(digest) {
-            return "此版本的 VORTICE V12 需要 Build 148 商店版内置的对应仪表固件或已确认兼容的版本。仅更新 App 无法升级仪表。"
+            return "商店版八槽仪表固件从 Build 148 起支持此版本的 VORTICE V12。请先确认接收端兼容。仅更新 App 无法升级仪表。"
         }
         if digest == "dc7e2fbd118f2a96d6529ba3f4de33d259a3bc6825dda2a3bf5ff621fbf753d8" { // eva02_asuka
-            return "建议使用 Build 148 商店版内置的对应仪表固件，避免扫光动画遮挡车速数字。"
+            return "商店版八槽仪表固件从 Build 148 起修复了扫光动画遮挡车速数字的问题。"
         }
         if build143Market2Digests.contains(digest) {
-            return "请使用 Build 143 至 149 商店版内置的对应仪表固件，或已确认兼容的版本。旧版 MKT2 无法识别该主题的车速显示方式。"
+            return "商店版八槽仪表固件从 Build 143 起支持此主题的车速显示方式。旧版 MKT2 可能无法识别，请先确认接收端兼容。"
         }
         if build137Market2Digests.contains(digest) {
             return "需要 Build 137 商店版内置的对应 MKT2 仪表固件，或已确认兼容的版本。握手只能识别 MKT2，无法确认具体修订版。"

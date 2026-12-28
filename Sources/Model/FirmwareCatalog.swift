@@ -513,23 +513,40 @@ enum FirmwareCatalog {
 
     // 两版都按完整哈希识别外部文件。仅商店版把这两个包放入版本列表和应用资源。
     static let mmax2TftMarket8_262 = FirmwareAsset(
-        fileName: "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW149_Market8_QEMU.bin",
-        sha256: "e4cd055d3855b912fb80b77d88ff5b91165bd7b18637cc9d2151597fc0ba6776",
+        fileName: "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW150_Market8_QEMU.bin",
+        sha256: "d8205ebf727d6488b3852edf9f69cab05ecb605b9f7ba9eab3429c04e49480e8",
         storage: .encryptedTFT,
-        size: 4_072_440, label: "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表（Build 149，测试版）",
+        size: 4_076_640, label: "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋通用子页（Build 150，测试版）",
         thirdParty: true, tftVersion: "2.6.2"
     )
 
     static let mmax2TftMarket8_257 = FirmwareAsset(
-        fileName: "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW148_Market8_QEMU.bin",
-        sha256: "0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a",
+        fileName: "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW150_Market8_QEMU.bin",
+        sha256: "a8a03a2e05664f8650f32f9dbb950e5c5040fa84ffb09a80afbe659ce6a1bd17",
         storage: .encryptedTFT,
-        size: 4_111_192, label: "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表（Build 148，M3 95C 参考测试版）",
+        size: 4_113_808, label: "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋通用子页（Build 150，M3 95C 参考测试版）",
         thirdParty: true, tftVersion: "2.5.17"
     )
 
     // Identify old imports by their own hash so renamed MKT1 and previous MKT2 files retain
     // the same model, board, authentication and confirmation checks.
+    static let previousPageAssets = [
+        FirmwareAsset(
+            fileName: "MKT2_149_262.bin",
+            sha256: "e4cd055d3855b912fb80b77d88ff5b91165bd7b18637cc9d2151597fc0ba6776",
+            storage: .encryptedTFT,
+            size: 4_072_440, label: "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表（Build 149，测试版）",
+            thirdParty: true, tftVersion: "2.6.2"
+        ),
+        FirmwareAsset(
+            fileName: "MKT2_148_257.bin",
+            sha256: "0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a",
+            storage: .encryptedTFT,
+            size: 4_111_192, label: "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表（Build 148，M3 95C 参考测试版）",
+            thirdParty: true, tftVersion: "2.5.17"
+        )
+    ]
+
     static let previousBuild148 = [
         FirmwareAsset(
             fileName: "MKT2_148_262.bin",
@@ -588,7 +605,7 @@ enum FirmwareCatalog {
             thirdParty: true, tftVersion: "2.6.2"
         ),
     ]
-    static let priorMarket8Assets = previousBuild148 + previousBuild147 + previousBuild146 + previousBuild145 + [
+    static let priorMarket8Assets = previousPageAssets + previousBuild148 + previousBuild147 + previousBuild146 + previousBuild145 + [
         FirmwareAsset(fileName: "MKT2_144_257.bin",
                       sha256: "a2013398b03dfe53fea980af3e5b6ef0627c9795f630907790056febde5921c2",
                       storage: .encryptedTFT, size: 4_091_920,
