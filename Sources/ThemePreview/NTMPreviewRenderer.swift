@@ -8,6 +8,25 @@ struct NTMPreviewControls: Equatable {
     var playing = true
     var charge = false
     var boot = 0
+    var page = 1
+    var night = false
+    var weather = 1
+    var temp = 18.0
+    var signal = 0
+    var nitro = false
+    var notification = 0
+    var volume = 55.0
+    var volumePulse = 0
+    var louder = false
+    var category = 0
+    var row = 0
+    var editPulse = 0
+    var guiding = true
+    var turn = 1
+    var distance = 350.0
+    var message = 1
+    var musicPaused = false
+    var eventCounts = Array(repeating: 0, count: 5)
 
     var maximumSpeed: Double {
         if charge || gear == "P" || gear == "H" { return 0 }
@@ -18,7 +37,14 @@ struct NTMPreviewControls: Equatable {
 
     var arguments: [String: Any] {
         ["gear": charge ? "P" : gear, "speed": currentSpeed, "battery": battery,
-         "playing": playing, "boot": boot, "charge": charge]
+         "playing": playing, "boot": boot, "charge": charge,
+         "page": charge ? 1 : page, "night": night, "weather": weather, "temp": temp,
+         "signal": signal, "nitro": nitro && currentSpeed > 0 && gear != "R",
+         "call": notification == 1 || notification == 2 ? notification : 0,
+         "alert": notification == 3, "volume": volume, "volumePulse": volumePulse, "louder": louder,
+         "category": category, "row": row, "editPulse": editPulse, "guiding": guiding,
+         "turn": turn, "distance": distance, "messages": message > 0,
+         "messageIndex": max(0, message - 1), "musicPaused": musicPaused, "keys": eventCounts]
     }
 }
 
@@ -29,6 +55,11 @@ final class NTMPreviewRenderer: NSObject, ObservableObject, WKNavigationDelegate
     }
 
     @Published private(set) var status: Status = .loading
+    private(set) var pages: [Int] = []
+    private(set) var eventIDs: [Int] = []
+    private(set) var hasPopup = false
+    private(set) var hasVolume = false
+    private(set) var hasTopbar = false
     let webView: WKWebView
     private var payload: Data?
     private var controls = NTMPreviewControls()
@@ -122,6 +153,11 @@ final class NTMPreviewRenderer: NSObject, ObservableObject, WKNavigationDelegate
                 }
                 return
             }
+            self.pages = info["pages"] as? [Int] ?? []
+            self.eventIDs = (info["events"] as? [Int] ?? []).filter { (292...296).contains($0) }
+            self.hasPopup = info["popup"] as? Bool ?? false
+            self.hasVolume = info["volume"] as? Bool ?? false
+            self.hasTopbar = info["topbar"] as? Bool ?? false
             self.status = .ready(boot: boot, charge: charge)
             if initial != self.controls { self.apply(self.controls) }
         }

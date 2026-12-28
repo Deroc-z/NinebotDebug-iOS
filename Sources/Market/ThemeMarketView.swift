@@ -10,6 +10,10 @@ struct ThemeMarketView: View {
     @State private var featured = MarketCatalog.featured
     @State private var saved = Set<String>()
     @State private var fetching = false
+    @State private var manage = false
+    @State private var qrPicker = false
+    @State private var qrProblem = false
+    @State private var imported: NTMFile?
     @State private var notice = ""
     @State private var search = ""
     private enum Scope { case all, submissions, offline }
@@ -21,7 +25,10 @@ struct ThemeMarketView: View {
     }
 
     private var matches: [MarketTheme] {
-        entries.filter { row in
+        if search.hasPrefix("miosflasher://") {
+            return MarketTheme.match(search, in: entries).map { [$0] } ?? []
+        }
+        return entries.filter { row in
             if scope == .submissions && row.source != .submissions { return false }
             if scope == .offline && !saved.contains(row.sha256) && row.bundled == nil { return false }
             return search.isEmpty || "\(row.name) \(row.author) \(row.id)".localizedCaseInsensitiveContains(search)
@@ -41,9 +48,17 @@ struct ThemeMarketView: View {
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
+                Button { manage = true } label: {
+                    Label("批量管理与原创投稿", systemImage: "folder.badge.gearshape")
+                }.accessibilityIdentifier("marketManager")
+                Button { qrPicker = true } label: {
+                    Label("从图片识别主题二维码", systemImage: "qrcode.viewfinder")
+                }
                 let rows = matches
                 if rows.isEmpty {
-                    if fetching && scope == .submissions {
+                    if search.hasPrefix("miosflasher://") {
+                        Text("链接和本地目录的来源或 SHA-256 不匹配，请刷新目录后重试。").foregroundStyle(.secondary)
+                    } else if fetching && scope == .submissions {
                         ProgressView("正在加载社区投稿…")
                     } else if search.isEmpty && scope == .submissions {
                         Text("暂无社区投稿，可下拉刷新。").foregroundStyle(.secondary)
@@ -91,7 +106,32 @@ struct ThemeMarketView: View {
                 }
             }
             .navigationTitle("主题市场")
-            .searchable(text: $search, prompt: "搜索主题或作者")
+            .searchable(text: $search, prompt: "主题、作者或分享链接")
+            .sheet(isPresented: $qrPicker) {
+                MarketCodePicker { value in
+                    guard let link = value, MarketTheme.match(link, in: entries) != nil else {
+                        qrProblem = true
+                        return
+                    }
+                    scope = .all
+                    search = link
+                }
+            }
+            .alert("未找到匹配主题", isPresented: $qrProblem) {
+                Button("好", role: .cancel) {}
+            } message: { Text("请选择清晰的主题二维码图片，并确认公开来源及校验值与最新目录一致。") }
+            .sheet(isPresented: $manage, onDismiss: {
+                if let file = imported {
+                    imported = nil
+                    choose(file)
+                    dismiss()
+                }
+            }) {
+                MarketManagerView(library: library, catalog: entries, saved: $saved) { file in
+                    imported = file
+                    manage = false
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
                 ToolbarItem(placement: .cancellationAction) {
@@ -214,6 +254,13 @@ private struct MarketDetail: View {
                     Button { choose(file) } label: {
                         Label("选用此主题", systemImage: "checkmark.circle")
                     }.accessibilityIdentifier("selectMarketTheme")
+                    if let link = theme.catalogShareLink {
+                        NavigationLink {
+                            CatalogShareView(theme: theme, link: link)
+                        } label: {
+                            Label("分享链接与二维码", systemImage: "qrcode")
+                        }
+                    }
                     ThemeSceneSummary(scenes: file.scenes, digest: theme.sha256)
                     let needsMarket2 = NTMFile.market2Digests.contains(theme.sha256)
                     if needsMarket2 && !NTMFile.revisionSpecificDigests.contains(theme.sha256) {

@@ -19,9 +19,20 @@ struct MTHCatalog: Sendable, Equatable {
     // Some MKT2 receivers expose a read-only virtual slot directory without
     // implementing statfs. Such a list never authorizes orphan cleanup.
     var slotFiles: [ThemeStorage.Entry]? = nil
+    var diagnostics: [ThemeStorage.Entry]? = nil
     var storageIssue: String? = nil
     var marketReceiver = false
     var market2 = false
+    // HELLO byte 6 is a capability code. LIST byte 6 is the active slot.
+    // Unknown codes still participate in identity checks and grant nothing.
+    var helloCapability: UInt8 = 0
+    var reportsTrueColorV1: Bool { market2 && helloCapability == 0xA1 }
+
+    func sameDirectory(as other: MTHCatalog) -> Bool {
+        sequence == other.sequence && active == other.active && slots == other.slots &&
+        limit == other.limit && marketReceiver == other.marketReceiver &&
+        market2 == other.market2 && helloCapability == other.helloCapability
+    }
 }
 
 /// A catalog read proved storage succeeded, but the requested activation did not.
@@ -120,24 +131,39 @@ final class MTHClient {
     }
 
     var onStage: @Sendable (String) -> Void = { _ in }
+    var onUploadPhase: @Sendable (ThemeUploadPhase) -> Void = { _ in }
+    // Bound reconciliation using monotonic time. The overrides are also used
+    // by offline tests that simulate delayed writes and receiver restarts.
+    var commitBudget: TimeInterval = 24
+    var pollInterval: TimeInterval = 1
+    private var readDeadline: TimeInterval?
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     var onReconnect: @Sendable (Int, Int) -> Void = { _, _ in }
     var verifyReconnect: @Sendable () throws -> Void = { try Task.checkCancellation() }
 
-    private let open: (MTHTransport) throws -> MTHChannel
+    var verifyNetwork: (@Sendable (TimeInterval?) throws -> Void)?
+    private func revalidate() throws {
+        try verifyReconnect()
+        try verifyNetwork?(readDeadline)
+        try Task.checkCancellation()
+    }
+
+    private let open: (MTHTransport, TimeInterval?) throws -> MTHChannel
     private var channel: MTHChannel?
     private var service: Reply?
+    private var helloCapability: UInt8 { UInt8(service?.slot ?? 0) }
     private var sequence = UInt32.random(in: 1...UInt32.max)
     private var limit = 0
     private var marketReceiver = false
     private var market2 = false
     private static let maximum = 1_048_576
 
-    convenience init(host: String) {
-        self.init { try MTHSocket(host: host, transport: $0) }
+    init(host: String) {
+        open = { try MTHSocket(host: host, transport: $0, connectionBudget: $1) }
     }
 
     init(open: @escaping (MTHTransport) throws -> MTHChannel) {
-        self.open = open
+        self.open = { mode, _ in try open(mode) }
     }
 
     private static func word(_ data: Data, at offset: Int) -> UInt32 {
@@ -178,7 +204,10 @@ final class MTHClient {
         }
         let bytes: Data
         do {
-            bytes = Data(try channel.exchange(packet, timeout: timeout))
+            let budget = readDeadline.map { min(timeout, $0 - now) } ?? timeout
+            guard budget > 0 else { throw MTHSocket.Failure.timeout }
+            bytes = Data(try channel.exchange(packet, timeout: budget))
+            if let readDeadline, now > readDeadline { throw MTHSocket.Failure.timeout }
         } catch is CancellationError { throw CancellationError() }
         catch {
             onStage("\(traceName()) 通信失败，错误码 \((error as NSError).code)")
@@ -221,9 +250,10 @@ final class MTHClient {
     private func handshake(_ mode: MTHTransport) throws {
         close()
         try Task.checkCancellation()
-        if service != nil { try verifyReconnect() }
+        if service != nil { try revalidate() }
+        if let readDeadline, now >= readDeadline { throw Failure.link(MTHSocket.Failure.timeout) }
         onStage("HELLO \(mode.rawValue) \(MTHSocket.themePort)")
-        do { channel = try open(mode) }
+        do { channel = try open(mode, readDeadline.map { $0 - now }) }
         catch is CancellationError { throw CancellationError() }
         catch {
             guard MTHSocket.canReconnect(after: error) else { throw error }
@@ -235,7 +265,7 @@ final class MTHClient {
             throw Failure.invalid("仪表不支持当前八槽主题服务，请核对固件版本。")
         }
         if let first = service {
-            guard first.offset == hello.offset, first.body == hello.body else {
+            guard first.slot == hello.slot, first.offset == hello.offset, first.body == hello.body else {
                 throw Failure.invalid("仪表接收服务或主题上限已改变，已停止操作。请重新核对仪表。")
             }
         } else { service = hello }
@@ -248,7 +278,7 @@ final class MTHClient {
         do { try handshake(.tcp); return }
         catch Failure.link {
             try Task.checkCancellation()
-            if service == nil { try verifyReconnect() }
+            if service == nil { try revalidate() }
             onStage("TCP 未连通，尝试 UDP 备用通道")
         }
         do { try handshake(.udp) }
@@ -328,13 +358,43 @@ final class MTHClient {
         }
     }
 
-    private func optionalEntries(slotSequence: UInt32? = nil) throws -> [ThemeStorage.Entry]? {
+    // MKT2's read-only /data view exposes exactly eight theme files and two
+    // staging names. Never enumerate arbitrary paths or grant cleanup here.
+    func diagnostics() throws -> MTHCatalog {
+        defer { finishSession() }
+        try connect()
+        var result = try readCatalog()
+        guard result.market2 else { throw Failure.invalid("此仪表未提供只读主题诊断。") }
+        guard let entries = try optionalEntries(slotSequence: result.sequence, root: true) else {
+            throw Failure.invalid("仪表未提供只读主题目录，请使用「读取存储空间」。")
+        }
+        let valid = Dictionary(uniqueKeysWithValues: result.slots.map { ("asuka\($0.id + 1).ntm", $0.size) })
+        let slots = (1...8).map { "asuka\($0).ntm" }
+        let temporary = ["asuka.tmp", "asuka.sel.tmp"]
+        for entry in entries {
+            guard !entry.isDirectory else { throw Failure.inconsistent }
+            if let expected = valid[entry.name] {
+                guard entry.tag == 0 && entry.size == expected else { throw Failure.inconsistent }
+            } else if slots.contains(entry.name) {
+                guard entry.tag == 1 else { throw Failure.inconsistent }
+            } else {
+                guard temporary.contains(entry.name), (1...2).contains(entry.tag) else { throw Failure.inconsistent }
+            }
+        }
+        guard entries.filter({ $0.tag == 0 }).count == valid.count else { throw Failure.inconsistent }
+        result.diagnostics = entries
+        onStage("只读核对完成，主题文件 \(entries.count) 项，未更改文件")
+        return result
+    }
+
+    private func optionalEntries(slotSequence: UInt32? = nil, root: Bool = false) throws -> [ThemeStorage.Entry]? {
         var entries = [ThemeStorage.Entry]()
         var names = Set<String>()
         var index = 0
         do {
-            for _ in 0..<(slotSequence == nil ? 64 : 2) {
-                let page = try call(.fsList, offset: index, length: 4, payload: Data("/data/mios\0".utf8))
+            let directory = Data((root ? "/data\0" : "/data/mios\0").utf8)
+            for _ in 0..<(root ? 3 : (slotSequence == nil ? 64 : 2)) {
+                let page = try call(.fsList, offset: index, length: 4, payload: directory)
                 if let slotSequence, page.crc != slotSequence { throw Failure.inconsistent }
                 guard page.slot <= 1, page.offset <= 4, page.length == page.offset * 72,
                       page.body.count == page.length, page.offset > 0 || page.slot == 0 else { throw Failure.inconsistent }
@@ -371,12 +431,7 @@ final class MTHClient {
         defer { finishSession() }
         try connect()
         let current = try readCatalog()
-        func matchesCatalog(_ other: MTHCatalog) -> Bool {
-            other.sequence == expected.sequence && other.slots == expected.slots &&
-            other.active == expected.active && other.limit == expected.limit &&
-            other.marketReceiver == expected.marketReceiver && other.market2 == expected.market2
-        }
-        guard matchesCatalog(current) else { throw Failure.inconsistent }
+        guard current.sameDirectory(as: expected) else { throw Failure.inconsistent }
         let entries = previous.entries == nil ? nil : try optionalEntries()
         var fresh = try storageStats(session: session)
         fresh.entries = entries
@@ -393,7 +448,7 @@ final class MTHClient {
             do { result = try readCatalog() }
             catch is CancellationError { throw CancellationError() }
             catch { throw Failure.uncertain }
-            guard matchesCatalog(result) else { throw Failure.uncertain }
+            guard result.sameDirectory(as: expected) else { throw Failure.uncertain }
             var stats = cleaned
             try loadEntries(into: &stats)
             result.storage = stats
@@ -453,7 +508,8 @@ final class MTHClient {
         }
         onStage("LIST 已用 \(slots.count)/8，\(first.slot == 255 ? "内置主题" : "当前槽位 \(first.slot + 1)")")
         return MTHCatalog(slots: slots, active: first.slot, sequence: first.crc,
-                          transport: transport, limit: limit, marketReceiver: marketReceiver, market2: market2)
+                          transport: transport, limit: limit, marketReceiver: marketReceiver, market2: market2,
+                          helloCapability: helloCapability)
     }
 
     // 在写入 Flash 后丢失应答时只重新读取目录，决不补发提交、删除或清除接收缓冲区。
@@ -481,6 +537,85 @@ final class MTHClient {
         return result
     }
 
+    /// A valid but stale snapshot may be visible while flash settles. Every
+    /// retry here is read-only, including after a lost SELECT response.
+    private func readAfterWrite(stage: String, missingAck: Bool,
+                                phase: ThemeUploadPhase = .reconcile,
+                                timeoutMessage: String? = nil,
+                                matches: (MTHCatalog) throws -> Bool) throws -> MTHCatalog {
+        let deadline = now + min(24, max(0.001, commitBudget))
+        readDeadline = deadline
+        defer { readDeadline = nil }
+        var connections = 0
+        var reconnect: MTHTransport? = missingAck ? .tcp : nil
+        var latestStale: TimeInterval?
+        if missingAck { onUploadPhase(phase) }
+        while now < deadline {
+            try Task.checkCancellation()
+            do {
+                if let mode = reconnect {
+                    guard connections < 3 else { throw Failure.uncertain }
+                    connections += 1
+                    onStage("\(stage) 只读回查重连 \(connections)/3")
+                    try handshake(mode)
+                    reconnect = nil
+                }
+                guard let mode = channel?.transport else { throw Failure.uncertain }
+                let result = try snapshot(mode)
+                if try matches(result) { return result }
+                latestStale = now
+            } catch is CancellationError { throw CancellationError() }
+            catch Failure.link {
+                let failed = reconnect ?? channel?.transport ?? .tcp
+                reconnect = failed == .tcp ? .udp : .tcp
+                close()
+                latestStale = nil
+                guard connections < 3 else { throw Failure.uncertain }
+                if failed == .tcp { onUploadPhase(phase); continue }
+            } catch Failure.resource(let message) {
+                throw Failure.resource("操作结果待核实。\(message) 请先刷新槽位，避免重复操作。")
+            }
+            onUploadPhase(phase)
+            let next = min(deadline, now + min(1, max(0.001, pollInterval)))
+            while now < next {
+                try Task.checkCancellation()
+                Thread.sleep(forTimeInterval: max(0, min(0.05, next - now)))
+            }
+        }
+        try Task.checkCancellation()
+        if let latestStale, now - latestStale < 2, let timeoutMessage {
+            throw Failure.invalid(timeoutMessage)
+        }
+        throw Failure.uncertain
+    }
+
+    private func stagedSelect(_ slot: Int, from catalog: MTHCatalog) throws -> MTHCatalog {
+        try revalidate()
+        let expected = catalog.slots.first { $0.id == slot }
+        guard catalog.market2, slot == 255 || expected != nil else { throw Failure.inconsistent }
+        var missingAck = false
+        do {
+            // MKT2 accepts the sequence guard even when returning to built-in.
+            let reply = try call(.select, slot: slot, offset: Int(catalog.sequence),
+                                 length: 1, crc: expected?.crc ?? 0)
+            guard reply.slot == slot else { throw Failure.inconsistent }
+        } catch Failure.link {
+            missingAck = true
+            onStage("SELECT 应答丢失，仅重新读取目录")
+        }
+        let result = try readAfterWrite(stage: "SELECT", missingAck: missingAck,
+                                        phase: slot == 255 ? .prepare : .activate) { updated in
+            guard updated.slots == catalog.slots else { throw Failure.inconsistent }
+            if updated.active == catalog.active, updated.sequence == catalog.sequence { return false }
+            guard updated.active == slot, updated.sequence == catalog.sequence &+ 1 else {
+                throw Failure.inconsistent
+            }
+            return true
+        }
+        onStage(slot == 255 ? "已核实切回内置，保留原有槽位" : "已核实槽位 \(slot + 1) 已启用")
+        return result
+    }
+
     func select(_ slot: Int, from catalog: MTHCatalog) throws -> MTHCatalog {
         try change(.select, slot: slot, from: catalog)
     }
@@ -501,8 +636,7 @@ final class MTHClient {
         defer { finishSession() }
         try connect()
         let current = try readCatalog()
-        guard current.sequence == catalog.sequence, current.active == catalog.active,
-              current.slots == catalog.slots else { throw Failure.inconsistent }
+        guard current.sameDirectory(as: catalog) else { throw Failure.inconsistent }
         return try verifiedChange({
             let reply = try call(op, slot: slot, offset: builtin ? 0 : Int(current.sequence),
                                  length: builtin ? 0 : 1, crc: item?.crc ?? 0)
@@ -513,7 +647,8 @@ final class MTHClient {
         })
     }
 
-    func upload(_ file: NTMFile, activate: Bool,
+    func upload(_ file: NTMFile, activate: Bool, staged: Bool = false,
+                journal: ThemeUploadJournal? = nil,
                 progress: @escaping @Sendable (Int, Int) -> Void) throws -> MTHCatalog {
         let requiresMarket2 = file.requiresMarket2
         let total = file.data.count
@@ -540,20 +675,73 @@ final class MTHClient {
             guard total <= limit else { throw Failure.invalid("主题大小超过仪表上限 \(limit) 字节。") }
         }
         try checkSize()
+        let digest = sha256Hex(file.data)
+        let slugDigest = sha256Hex(Data(slug.utf8))
+        let pending = journal?.load()
+        if let pending, pending.fileDigest != digest {
+            throw Failure.invalid("有另一项上传待核对。请先核对上次上传，或清除本机记录后再上传新主题。")
+        }
+        if staged && (!activate || !market2) {
+            throw Failure.invalid("分步启用需要 MKT2 八槽仪表。请关闭分步启用后重试。")
+        }
+        var before: MTHCatalog?
+        if staged || pending != nil {
+            let current = try readCatalog()
+            if let pending {
+                guard pending.size == total, pending.slugDigest == slugDigest, pending.crc == file.sum,
+                      pending.sameService(as: current) else {
+                    throw Failure.invalid("上次记录与当前仪表或主题不一致，未发送主题。请重新核对。")
+                }
+            }
+            if let pending, pending.saved(in: current) {
+                onStage("已核对上次任务的槽位与 CRC，未重复传输")
+                journal?.clear()
+                if activate, current.active != pending.slot {
+                    throw MTHSavedInactive(catalog: current, slot: pending.slot)
+                }
+                progress(total, total)
+                return current
+            }
+            if pending?.awaitingSave == true {
+                throw Failure.invalid("上次提交尚未核实。请先刷新主题槽位，确认未保存后再清除本机记录并重新上传。")
+            }
+            if let pending, current.slots.contains(where: { $0.id == pending.slot }) {
+                throw Failure.invalid("上次传输没有完成，原接收槽位已被占用。请核对后清除本机记录。")
+            }
+            guard current.slots.count < 8 else { throw Failure.refused(3) }
+            if staged && current.active != 255 {
+                onUploadPhase(.prepare)
+                before = try stagedSelect(255, from: current)
+            } else { before = current }
+            try revalidate()
+        }
         guard var transport = channel?.transport else { throw Failure.invalid("尚未连接仪表主题服务。") }
         let recoveryLimit = 6
         var links = 0, restarts = 0, fullRetries = 0
         var slot = 0, offset = 0, chunkRetries = 0
         var displayed = -1
+        func checkpoint(saving: Bool) {
+            journal?.save(.init(fileDigest: digest, slugDigest: slugDigest, size: total, crc: file.sum,
+                                slot: slot, confirmed: offset, awaitingSave: saving,
+                                receiverLimit: limit, marketReceiver: marketReceiver, market2: market2,
+                                helloCapability: helloCapability))
+        }
         func report() {
             let percent = min(99, offset * 100 / total)
             if percent != displayed {
+                if displayed < 0 || displayed / 10 != percent / 10 { checkpoint(saving: false) }
                 displayed = percent
                 progress(min(offset, total - 1), total)
             }
         }
         func begin(resumingThrough end: Int? = nil) throws {
-            let reply = try call(.begin, slot: activate ? 1 : 0, length: total, crc: file.sum, payload: label)
+            let reply = try call(.begin, slot: activate && !staged ? 1 : 0, length: total, crc: file.sum, payload: label)
+            if let pending, reply.offset > 0, pending.slot != reply.slot {
+                throw Failure.invalid("仪表断点不属于上次记录的主题槽位，已停止续传。")
+            }
+            guard before?.slots.contains(where: { $0.id == reply.slot }) != true else {
+                throw Failure.inconsistent
+            }
             guard (0..<8).contains(reply.slot), reply.offset <= total else {
                 throw Failure.invalid("仪表分配的主题槽位或断点异常。")
             }
@@ -627,30 +815,57 @@ final class MTHClient {
                     try recover(through: end)
                 }
             }
+            if staged { try revalidate() }
+            onUploadPhase(.save)
+            checkpoint(saving: true)
+            onStage("COMMIT 提交到槽位 \(slot + 1)，已传完 \(total) 字节")
+            var missingAck = false
             do {
-                let result = try verifiedChange({
-                    onStage("COMMIT 提交到槽位 \(slot + 1)，已传完 \(total) 字节")
-                    let reply = try call(.commit, slot: slot, crc: file.sum)
-                    guard reply.offset == slot else {
-                        throw Failure.uncertain
-                    }
-                }, matches: { updated in
-                    updated.slots.contains {
-                        $0.id == slot && $0.size == total && $0.crc == file.sum && $0.slug == slug
-                    }
-                })
-                if activate, result.active != slot {
-                    onStage("已核实槽位 \(slot + 1) 的内容，未启用")
-                    throw MTHSavedInactive(catalog: result, slot: slot)
-                }
-                onStage("已回读槽位 \(slot + 1) 并核对长度和 CRC")
-                progress(total, total)
-                return result
+                let reply = try call(.commit, slot: slot, crc: file.sum)
+                guard reply.offset == slot else { throw Failure.uncertain }
+            } catch Failure.link {
+                missingAck = true
+                onStage("COMMIT 应答丢失，仅重新读取目录")
             } catch Failure.refused(6) where !marketReceiver && file.usesNeedleSmoothing {
+                journal?.clear()
                 throw Failure.invalid("仪表在提交时拒绝此主题（状态 6）。主表含平滑指针指令，早期八槽版不支持，请改用兼容主题。")
             } catch Failure.refused(5) where fullRetries < 2 {
                 fullRetries += 1
+                displayed = -1
+                continue
+            } catch Failure.refused(let status) {
+                journal?.clear()
+                throw Failure.refused(status)
             }
+            let timeout = "回查期限内未在槽位 \(slot + 1) 发现新主题。未重复提交，请先刷新核对。"
+            var result = try readAfterWrite(stage: "COMMIT", missingAck: missingAck,
+                                            timeoutMessage: timeout) { updated in
+                guard let item = updated.slots.first(where: { $0.id == slot }) else { return false }
+                guard item.size == total, item.crc == file.sum, item.slug == slug else {
+                    throw Failure.invalid("槽位 \(slot + 1) 内容与本次上传不符。已停止操作，请刷新核对。")
+                }
+                return true
+            }
+            if staged && result.active != slot {
+                guard let before, result.active == 255, result.sequence == before.sequence &+ 1,
+                      result.slots.filter({ $0.id != slot }) == before.slots else {
+                    throw MTHSavedInactive(catalog: result, slot: slot)
+                }
+                onUploadPhase(.activate)
+                do { result = try stagedSelect(slot, from: result) }
+                catch is CancellationError { throw CancellationError() }
+                catch {
+                    throw Failure.invalid("主题已核实保存到槽位 \(slot + 1)。启用结果待核实，请刷新槽位，无需重复上传。\n" + error.localizedDescription)
+                }
+            }
+            journal?.clear()
+            if activate, result.active != slot {
+                onStage("已核实槽位 \(slot + 1) 的内容，未启用")
+                throw MTHSavedInactive(catalog: result, slot: slot)
+            }
+            onStage("已回读槽位 \(slot + 1) 并核对长度和 CRC")
+            progress(total, total)
+            return result
         }
     }
 }

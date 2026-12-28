@@ -1,7 +1,7 @@
 import Foundation
 
 /// MTH1 FS_STAT / FS_LIST layouts from MiOSFlasherCore MthClient.swift.
-/// File names are for display only. The only directory requested is /data/mios.
+/// File names are for display only. The two fixed directories are /data/mios and the filtered MKT2 /data view.
 struct ThemeStorage: Sendable, Equatable {
     struct Entry: Identifiable, Sendable, Equatable {
         let name: String

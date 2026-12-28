@@ -14,6 +14,9 @@ struct ThemeUploadView: View {
     @State private var pending: ThemeAction?
     @State private var catalog: MTHCatalog?
     @State private var activate = false
+    @State private var staged = false
+    @State private var checkpoint: ThemeUploadJournal.Checkpoint?
+    @State private var clearingRecord = false
     @State private var removing: MTHSlot?
     @State private var manualRetry: (VehicleSession, ManualTftHotspot)?
     @Environment(\.scenePhase) private var scenePhase
@@ -66,6 +69,8 @@ struct ThemeUploadView: View {
             } header: { Text("接收仪表") }
             .disabled(sending != nil)
 
+            if sending == nil, let checkpoint { interrupted(checkpoint) }
+
             if sending != nil || !info.isEmpty {
                 Section {
                     if let percent {
@@ -100,8 +105,15 @@ struct ThemeUploadView: View {
                     }
                 }
                 Toggle("上传后启用", isOn: $activate)
+                if activate {
+                    Toggle("分步启用（MKT2）", isOn: $staged)
+                    if staged {
+                        Text("适合大主题。先切回内置主题释放内存，再上传、验证和启用。中途停止可能保留内置主题，原槽位不会删除。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Button("上传到仪表") {
-                    if let file { start(.upload(file, activate)) }
+                    if let file { start(activate && staged ? .stagedUpload(file) : .upload(file, activate)) }
                 }.disabled(!enabled || file == nil)
             } header: { Text("上传主题") }
             footer: {
@@ -109,7 +121,10 @@ struct ThemeUploadView: View {
             }
             .disabled(sending != nil)
             ThemeStorageView(catalog: catalog, enabled: enabled, run: { start($0) })
-            if let catalog { slots(catalog) }
+            if let catalog {
+                if catalog.market2 { diagnostics(catalog) }
+                slots(catalog)
+            }
         }
         .navigationTitle("主题市场与上传")
         .navigationBarTitleDisplayMode(.inline)
@@ -158,6 +173,7 @@ struct ThemeUploadView: View {
                 recovery = nil
             }, onUseBluetooth: nil, themeAction: pending?.label)
         }
+        .onAppear { reloadCheckpoint() }
         .onDisappear {
             sending?.cancel()
             if recovery == nil {
@@ -175,13 +191,77 @@ struct ThemeUploadView: View {
         .onChange(of: model.vehicleSession) { _ in
             if sending != nil { model.appendLog("[NTM] 蓝牙认证会话已变化，停止当前操作") }
             reset()
+            reloadCheckpoint()
         }
+    }
+
+    private func reloadCheckpoint() {
+        checkpoint = model.vehicleSession.flatMap { ThemeUploadJournal(session: $0).load() }
+    }
+
+    private func interrupted(_ entry: ThemeUploadJournal.Checkpoint) -> some View {
+        Section {
+            Label("槽位 \(entry.slot + 1) · \(entry.size) 字节", systemImage: "clock.arrow.circlepath")
+            Text(entry.awaitingSave
+                 ? "上次传输已结束，保存或启用结果待核实。先查槽位，找到相同主题就无需重传。"
+                 : "上次记录到 \(entry.percent)%。请选择原文件并重新确认上传，断点由仪表核准。若接收缓存已失效，会从头上传。")
+                .font(.footnote).foregroundStyle(.secondary)
+            Text("SHA-256  \(entry.fileDigest.prefix(16))…").font(.caption.monospaced())
+            if let file {
+                Text(sha256Hex(file.data) == entry.fileDigest ? "已选中同一文件" : "当前选中的是另一份主题")
+                    .font(.footnote)
+            }
+            Button("核对上次上传") { start(.refresh) }.disabled(!enabled)
+            Button("清除本机记录", role: .destructive) { clearingRecord = true }
+                .alert("清除本机记录？", isPresented: $clearingRecord) {
+                    Button("取消", role: .cancel) {}
+                    Button("清除", role: .destructive) {
+                        guard let session = model.vehicleSession else { return }
+                        let journal = ThemeUploadJournal(session: session)
+                        if journal.load() == entry { journal.clear() }
+                        reloadCheckpoint()
+                    }
+                } message: { Text("只清除此手机上的任务记录。仪表上的槽位和缓存不会改变。") }
+        } header: { Text("上次上传待核对") }
+    }
+
+    private func diagnostics(_ list: MTHCatalog) -> some View {
+        Section {
+            Button("只读核对主题文件") { start(.diagnostics) }.disabled(!enabled)
+            if let files = list.diagnostics {
+                if files.isEmpty { Text("没有主题文件").foregroundStyle(.secondary) }
+                ForEach(files) { entry in
+                    HStack {
+                        Text(verbatim: entry.name)
+                        Spacer()
+                        Text(entry.tag == 2 ? "临时" : entry.tag == 1 ? "未关联" : "已核对")
+                            .foregroundStyle(.secondary)
+                        Text("\(entry.size) B").monospacedDigit()
+                    }.font(.footnote)
+                }
+            }
+        } header: { Text("主题文件诊断") }
+        footer: { Text("只显示仪表提供的八槽文件与临时文件。未关联文件可能损坏或未完整写入，核对时不会删除。") }
     }
 
     private func slots(_ list: MTHCatalog) -> some View {
         Section {
             if list.marketReceiver {
                 Label(list.market2 ? "商店八槽版 · MKT2" : "商店八槽版 · MKT1", systemImage: "checkmark.seal").foregroundStyle(.green)
+            }
+            if list.market2 {
+                if list.reportsTrueColorV1 {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Label("第一代真彩主题页 · A1", systemImage: "paintpalette")
+                            .font(.subheadline.weight(.medium))
+                        Text("切换槽位复用缓冲区，支持只读目录核对和 TCP、UDP 传输。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                } else {
+                    Text("仪表未提供可识别的绘图能力信息，请以仪表实际显示为准。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
             if list.active == 255 {
                 Label("内置主题使用中", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
@@ -232,6 +312,8 @@ struct ThemeUploadView: View {
         removing = nil
         manualRetry = nil
         activate = false
+        staged = false
+        clearingRecord = false
         catalog = nil
         percent = nil
         info = ""
@@ -249,13 +331,17 @@ struct ThemeUploadView: View {
         jobID = token
         info = "正在连接仪表热点…"
         sending = Task { @MainActor in
-            defer { sending = nil; percent = nil }
+            defer { sending = nil; percent = nil; reloadCheckpoint() }
             if manual != nil { model.awaitingThemeRetry = false }
             do {
                 let result = try await model.runThemeAction(action, session: session, manual: manual,
                     reconnect: { n, limit in
                         guard jobID == token, sending != nil, model.vehicleSession == session else { return }
                         info = n == 0 ? "已核对断点，正在续传…" : "正在重连仪表 \(n)/\(limit)，请保持接收页打开。"
+                    }, phase: { stage in
+                        guard jobID == token, sending != nil, model.vehicleSession == session else { return }
+                        info = stage.description
+                        if stage != .prepare { percent = 99 }
                     }) { pct in
                     guard jobID == token, sending != nil, model.vehicleSession == session else { return }
                     if percent != pct {
@@ -267,7 +353,15 @@ struct ThemeUploadView: View {
                 guard model.vehicleSession == session else { return }
                 catalog = result
                 let current = result.active == 255 ? "内置主题" : "槽位 \(result.active + 1)"
-                if let issue = result.storageIssue {
+                let journal = ThemeUploadJournal(session: session)
+                if case .refresh = action, let entry = journal.load(), entry.saved(in: result) {
+                    journal.clear()
+                    info = "已在槽位 \(entry.slot + 1) 核对到匹配的主题。当前使用\(current)，无需重复上传。"
+                } else if case .refresh = action, let entry = journal.load() {
+                    info = entry.sameService(as: result)
+                        ? "目前未核实上次保存。请核对仪表提示和槽位，未重新提交。"
+                        : "接收端与上次记录不同，请重新核对。"
+                } else if let issue = result.storageIssue {
                     info = issue
                 } else if result.storageRequested && result.storage == nil {
                     info = result.slotFiles != nil

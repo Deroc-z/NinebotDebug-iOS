@@ -103,7 +103,12 @@
     };
   }
 
+  // Keep the dock order declared in the artwork. Some packages put music
+  // first. If the labels cannot be recovered, use the ABI order.
+  const canonical = [6, 7, 3, 4, 5, 9];
   function start(base64, state, sha256) {
+    cancelAnimationFrame(frame);
+    elapsed = 0;
     const raw = atob(base64);
     const bytes = Uint8Array.from(raw, c => c.charCodeAt(0));
     const header = new DataView(bytes.buffer, 0, 128);
@@ -122,10 +127,22 @@
     if (bytes.length === 734208 && word(12) === 0x7b905d42 &&
         sha256 === '4423f51814ed35e168153b7ddaf696943da15788ed7dc702f45ec567e18dffcd')
       vm.drawID6Dial = makeID6Dial(pkg, vm.gfx.ctx);
+    const layout = window.NTMVM.probeDockLayout(pkg);
+    vm.dockOrder = layout.programs.length ? layout.programs : canonical;
+    vm.pages = vm.dockOrder.filter(id => canonical.includes(id) && has(id) && (pkg.flags & (1 << (id - 1))));
+    // Event slots are declared as static reads of EXT 292…296. Their
+    // physical assignments vary with the receiver. Expose only the IDs used.
+    const [first, length] = pkg.progs.get(NTM.PROG_COCKPIT);
+    vm.eventIDs = [...new Set(pkg.code.slice(first, first + length)
+      .filter(op => op[0] === 44 && (op[6] & 15) === 11 && op[2] >= 64)
+      .map(op => (op[6] >>> 8) & 65535).filter(key => key >= 292 && key <= 296))].sort();
+    vm.supportsPopup = !!(pkg.flags & NTM.FLAG_HAS_POPUP) && has(NTM.PROG_POPUP);
+    vm.supportsVolume = !!(pkg.flags & NTM.FLAG_CUSTOM_VOLUME);
     update(state);
     // Report available previews. R7 gets its charging screen from the
     // instrument firmware, independently of the NTM program directory.
-    return {boot: !!(pkg.flags & NTM.FLAG_HAS_BOOT) && has(NTM.PROG_BOOT),
+    return {pages: vm.pages, events: vm.eventIDs, popup: vm.supportsPopup, volume: vm.supportsVolume,
+            topbar: !!(pkg.flags & NTM.FLAG_CUSTOM_TOPBAR), boot: !!(pkg.flags & NTM.FLAG_HAS_BOOT) && has(NTM.PROG_BOOT),
             charge: !!vm.drawID6Dial || (!!(pkg.flags & NTM.FLAG_HAS_CHARGE) && has(NTM.PROG_CHARGE))};
   }
 
@@ -153,14 +170,43 @@
     // Paused slider changes get one frame. Both APPROACH channels can
     // traverse their full range in 100 ms. Keep the boot clock unchanged.
     if (id6 && !controls.playing && !vm.bootActive && boot === vm.lastBootRequest) dt = .1;
+    const modal = !charge && vm.pages.includes(controls.page) ? controls.page : null;
+    const dock = modal === null ? 2 : vm.dockOrder.indexOf(modal);
+    const call = !charge && vm.supportsPopup && controls.call || 0;
+    const alert = !charge && vm.supportsPopup && controls.alert;
+    if (!controls.musicPaused) vm.musicElapsed = (vm.musicElapsed || 0) + dt;
+    const position = (92 + (vm.musicElapsed || 0)) % 238;
+    const keys = {};
+    for (const key of vm.eventIDs) keys['key_event_' + key] = controls.keys?.[key - 292] || 0;
+    const night = !!controls.night;
+    const weather = controls.weather ?? 1;
+    vm.naviActive = controls.guiding === false ? 0 : 1;
+    vm.naviIcon = controls.turn ?? 1;
+    vm.naviStepM = controls.distance ?? 350;
+    vm.pushPowerSample(watts);
+    if (charge) vm.bootActive = 0;
     vm.renderFrame({
       time_s: elapsed, speed, gear_id:id, gear_raw:raw, hill_hold:+(gear === 'H'),
-      reverse_state:+(gear === 'R'), nitro_act:+(gear === 'X2'), ready:+(id > 0),
+      reverse_state:+(gear === 'R'), nitro_act:+(!!controls.nitro && id > 0 && gear !== 'R'), ready:+(id > 0),
       bat_pct:battery, range_km:battery * .54, power_w:Math.min(8000, watts),
       charging:+charge, charge_rem_min:charge ? (100 - battery) * 1.5 : -1,
-      ind_ble_conn:1, ind_gps_bars:3, ind_weather_valid:1, msg_visible:0,
-      ...id6
-    }, dt, {bootRequest:boot, standby:charge, powerOn:!charge});
+      ind_ble_conn:1, ind_gps_bars:3, ind_weather_valid:+(weather > 0),
+      hour:night ? 21 : 15, minute:7, beam_on:+night, ind_beam_mode:night ? 1 : 0,
+      weather_type:weather, weather_flag:+!night, amb_temp:controls.temp ?? 18,
+      msg_visible:controls.messages ? 9 : 0, msg_sel:controls.messageIndex || 0,
+      music_prog:position, music_ratio:position / 238, music_play:+!controls.musicPaused,
+      volume_pct:controls.volume ?? 55, volume_trig:controls.volumePulse || 0,
+      volume_dir:+!!controls.louder, turn_l:+(controls.signal === 1),
+      turn_r:+(controls.signal === 2), hazard:+(controls.signal === 3),
+      popup_active:+!!(call || alert), popup_level:1, popup_src:call ? 6 : 4,
+      popup_id:call ? 0 : 103, popup_title:call ? '蓝牙来电' : '胎压提示',
+      popup_text:call ? '模拟联系人 来电' : '前轮胎压偏低，请停车检查',
+      call_state:call, call_contact:call ? '模拟联系人' : '',
+      call_elapsed_s:call === 2 ? Math.max(0, elapsed - vm.callStart) : 0,
+      ...keys, ...id6
+    }, dt, {bootRequest:boot, standby:charge, powerOn:!charge, modal, dock,
+            pop:modal === null ? 0 : 1, setCat:controls.category || 0,
+            setRow:controls.row || 0, setFocus:1, setEditPulse:controls.editPulse || 0});
   }
 
   function tick(now) {
@@ -180,6 +226,7 @@
   function update(state) {
     if (!vm) throw new Error('预览已中断');
     cancelAnimationFrame(frame);
+    if (state.call === 2 && (vm.callStart === undefined || controls?.call !== 2)) vm.callStart = elapsed;
     controls = state;
     draw(1 / 30);
     previous = performance.now();

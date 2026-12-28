@@ -6,16 +6,20 @@ private final class ThemeReconnectGate: @unchecked Sendable {
     private let done = DispatchSemaphore(value: 0)
     private var ok = false // written once, before signaling done
 
-    static func check(_ validate: @escaping @MainActor @Sendable () async -> Bool) throws {
+    static func check(_ validate: @escaping @MainActor @Sendable () async -> Bool,
+                      until deadline: TimeInterval?) throws {
+        let end = min(ProcessInfo.processInfo.systemUptime + 5, deadline ?? .infinity)
         let gate = ThemeReconnectGate()
         let task = Task { @MainActor in
             gate.ok = await validate()
             gate.done.signal()
         }
         defer { task.cancel() }
-        for _ in 0..<100 {
+        while true {
             try Task.checkCancellation()
-            if gate.done.wait(timeout: .now() + .milliseconds(50)) == .success {
+            let left = end - ProcessInfo.processInfo.systemUptime
+            guard left > 0 else { break }
+            if gate.done.wait(timeout: .now() + min(left, 0.05)) == .success {
                 try Task.checkCancellation()
                 if gate.ok { return }
                 break
@@ -60,6 +64,7 @@ extension AppModel {
                      manual: ManualTftHotspot? = nil,
                      makeClient: @escaping @Sendable (String) -> MTHClient = { MTHClient(host: $0) },
                      reconnect: @escaping @MainActor @Sendable (Int, Int) -> Void = { _, _ in },
+                     phase: @escaping @MainActor @Sendable (ThemeUploadPhase) -> Void = { _ in },
                      progress: @escaping @MainActor @Sendable (Int) -> Void) async throws -> MTHCatalog {
         try Task.checkCancellation()
         guard vehicleSession == session, isOperationIdle, postFlash?.pending != true else {
@@ -95,8 +100,10 @@ extension AppModel {
                 guard self.vehicleSession == session else { throw BLEError.message("请重新认证") }
                 var screen: ScreenAwake?
                 defer { screen?.release() }
-                if case .upload(let file, let activate) = action {
-                    let setting = activate ? "上传后立即启用" : "仅保存，不自动启用"
+                if let (file, activate, staged) = action.transfer {
+                    let setting = staged
+                        ? "先切回内置主题，再上传、核实保存、启用并复核。若中断，仪表可能保持内置主题。原槽位不会删除。"
+                        : activate ? "上传后立即启用" : "仅保存，不自动启用"
                     let message = "「\(file.name)」\n\(file.data.count) 字节 · \(setting)\n\n将上传至仪表的空槽位。请保持 P 挡并打开「接收主题」页面。"
                     self.appendLog("[NTM] 已核对热点，等待确认上传，尚未发送主题")
                     try await self.confirmAfterJoining("确认上传", message: message, destructive: false,
@@ -123,13 +130,19 @@ extension AppModel {
                 let job = Task.detached(priority: .userInitiated) {
                     try Task.checkCancellation()
                     let channel = makeClient(host)
-                    channel.verifyReconnect = { try ThemeReconnectGate.check(verify) }
+                    channel.verifyNetwork = { try ThemeReconnectGate.check(verify, until: $0) }
+                    channel.onUploadPhase = { stage in
+                        Task { @MainActor in
+                            if stage != .prepare { live.report(99, stage.description) }
+                            phase(stage)
+                        }
+                    }
                     channel.onReconnect = { attempt, limit in
                         Task { @MainActor in reconnect(attempt, limit) }
                     }
                     return try action.run(client: channel, session: session, onStage: trace) { value in
                         Task { @MainActor in
-                            live.report(value, value >= 100 ? "正在核对槽位" : "正在上传主题")
+                            if value < 99 { live.report(value, "正在上传主题") }
                             progress(value)
                         }
                     }

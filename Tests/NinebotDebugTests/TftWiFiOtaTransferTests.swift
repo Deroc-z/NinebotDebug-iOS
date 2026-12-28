@@ -950,9 +950,9 @@ extension TftWiFiOtaTransferTests {
 
     func testMarket8TFTsSendAllOriginalBytesWithPartialFinalPackets() async throws {
         try await checkMMAX2BIN(.mmax2TftMarket8_257, asset: FirmwareCatalog.mmax2TftMarket8_257,
-                                writes: 32_140, tail: 16)
+                                writes: 32_156, tail: 56)
         try await checkMMAX2BIN(.mmax2TftMarket8_262, asset: FirmwareCatalog.mmax2TftMarket8_262,
-                                writes: 31_849, tail: 96)
+                                writes: 31_887, tail: 56)
     }
     #endif
 

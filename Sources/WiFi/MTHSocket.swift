@@ -52,14 +52,14 @@ final class MTHSocket: MTHChannel {
     let transport: MTHTransport
     private var fd: Int32 = -1
 
-    convenience init(host: String, transport: MTHTransport) throws {
+    convenience init(host: String, transport: MTHTransport, connectionBudget: TimeInterval? = nil) throws {
         var ip = in_addr()
         guard !host.utf8.contains(0), inet_pton(AF_INET, host, &ip) == 1 else { throw Failure.address }
         let value = UInt32(bigEndian: ip.s_addr)
         let local = value >> 24 == 10 || value >> 20 == 0xac1 ||
             value >> 16 == 0xc0a8 || value >> 16 == 0xa9fe
         guard local, value & 255 != 0, value & 255 != 255 else { throw Failure.address }
-        try self.init(ip: ip, port: Self.themePort, transport: transport, interface: "en0")
+        try self.init(ip: ip, port: Self.themePort, transport: transport, interface: "en0", connectionBudget: connectionBudget)
     }
 
     #if DEBUG
@@ -69,7 +69,11 @@ final class MTHSocket: MTHChannel {
     }
     #endif
 
-    private init(ip: in_addr, port: UInt16, transport: MTHTransport, interface: String) throws {
+    private init(ip: in_addr, port: UInt16, transport: MTHTransport, interface: String,
+                 connectionBudget: TimeInterval? = nil) throws {
+        let budget = min(connectionBudget ?? 2.5, transport == .tcp ? 0.9 : 2.5)
+        guard budget > 0 else { throw Failure.timeout }
+        let deadline = Self.now + budget
         self.transport = transport
         try Task.checkCancellation()
         fd = socket(AF_INET, transport == .udp ? SOCK_DGRAM : SOCK_STREAM, 0)
@@ -94,7 +98,7 @@ final class MTHSocket: MTHChannel {
             if result != 0 {
                 guard errno == EINPROGRESS else { throw Failure.io(errno) }
                 // Most older dashboards have UDP only. Keep the TCP probe short.
-                try waitFor(Int16(POLLOUT), until: Self.now + (transport == .tcp ? 0.9 : 2.5))
+                try waitFor(Int16(POLLOUT), until: deadline)
                 var code: Int32 = 0
                 var length = socklen_t(MemoryLayout.size(ofValue: code))
                 guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &code, &length) == 0 else { throw Failure.io(errno) }

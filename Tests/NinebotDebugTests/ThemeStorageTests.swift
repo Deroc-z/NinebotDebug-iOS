@@ -10,6 +10,7 @@ private final class StorageChannel: MTHChannel {
     var firstName = "demo.ntm"
     var unsupported = false
     var listUnsupported = false
+    var requestRoot = false
     var malformed = false
     var marketSlotCount: Int?
     var alterFiles: ((Int, inout Data) -> Void)?
@@ -67,14 +68,14 @@ private final class StorageChannel: MTHChannel {
             if listUnsupported { reply[7] = 1; return reply }
             XCTAssertEqual(request[6], 0)
             XCTAssertEqual(request.u32le(16), 4)
-            XCTAssertEqual(Data(request.dropFirst(24)), Data("/data/mios\0".utf8))
+            XCTAssertEqual(Data(request.dropFirst(24)), Data((requestRoot ? "/data\0": "/data/mios\0").utf8))
             let index = Int(request.u32le(12))
             if let count = marketSlotCount {
                 let end = min(index + 4, count)
                 reply[6] = end < count ? 1 : 0
                 reply.replaceSubrange(12..<24, with: Data.le32(UInt32(end - index)) + Data.le32(UInt32(end - index) * 72) + Data.le32(sequence))
                 for slot in index..<end {
-                    let name = "slot\(slot + 1).ntm"
+                    let name = (requestRoot ? "asuka" : "slot") + "\(slot + 1).ntm"
                     reply.append(Data.le32(UInt32(slot + 900)) + Data(count: 4))
                     reply.append(Data(name.utf8) + Data(count: 64 - name.utf8.count))
                 }
@@ -240,6 +241,23 @@ final class ThemeStorageTests: XCTestCase {
         XCTAssertEqual(catalog.storage?.orphanFiles, 1)
         XCTAssertEqual(catalog.storage?.canClean, false)
         XCTAssertThrowsError(try run(.cleanStorage(catalog)))
+        XCTAssertEqual(receiver.cleanups, 0)
+    }
+}
+
+extension ThemeStorageTests {
+    func testDiagnosticsUseOnlyReadOnlyRootAndVerifySequenceAndPhysicalNames() throws {
+        receiver.marketSlotCount = 8
+        receiver.requestRoot = true
+        let list = try run(.diagnostics)
+        XCTAssertEqual(list.diagnostics?.count, 8)
+        XCTAssertEqual(list.diagnostics?.first?.name, "asuka1.ntm")
+        XCTAssertNil(list.storage)
+        XCTAssertEqual(receiver.requests.map { $0[5] }, [1, 2, 2, 49, 49])
+        receiver.alterFiles = { _, page in page[20] ^= 1 }
+        XCTAssertThrowsError(try run(.diagnostics))
+        receiver.alterFiles = { _, page in page[32] = 0x77 }
+        XCTAssertThrowsError(try run(.diagnostics))
         XCTAssertEqual(receiver.cleanups, 0)
     }
 }

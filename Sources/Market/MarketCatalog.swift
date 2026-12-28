@@ -332,3 +332,68 @@ actor MarketLibrary {
         throw failure
     }
 }
+
+/// Keep personal imports apart from downloaded files. A remote catalog can
+/// never promote an existing download to a submission or remove an import.
+struct PersonalTheme: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let slug: String
+    let size: Int
+
+    init(_ file: NTMFile) {
+        id = sha256Hex(file.data)
+        size = file.data.count
+        func field(_ bytes: Data.SubSequence) -> String {
+            let value = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+            return value.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
+        }
+        slug = field(file.data[28..<48])
+        let title = field(file.data[48..<80])
+        name = !title.isEmpty ? title : (!slug.isEmpty ? slug : "主题 " + id.prefix(8))
+    }
+
+    var validSlug: Bool {
+        (1...19).contains(slug.utf8.count) && slug.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+    var shareName: String { (validSlug ? slug : String(id.prefix(16))) + ".ntm" }
+}
+
+extension MarketLibrary {
+    private var imports: URL { directory.appendingPathComponent("Personal", isDirectory: true) }
+    private func importPath(_ theme: PersonalTheme) -> URL { imports.appendingPathComponent(theme.id + ".ntm") }
+
+    func addPersonal(_ url: URL) throws -> PersonalTheme {
+        let file = try NTMFile(url: url)
+        let theme = PersonalTheme(file)
+        try FileManager.default.createDirectory(at: imports, withIntermediateDirectories: true)
+        try save(file.data, at: importPath(theme))
+        return theme
+    }
+
+    func personalThemes() throws -> [PersonalTheme] {
+        guard FileManager.default.fileExists(atPath: imports.path) else { return [] }
+        let urls = try FileManager.default.contentsOfDirectory(at: imports, includingPropertiesForKeys: nil)
+        var entries: [PersonalTheme] = []
+        for url in urls where url.pathExtension == "ntm" {
+            try Task.checkCancellation()
+            guard let file = try? NTMFile(url: url) else { continue }
+            let theme = PersonalTheme(file)
+            guard url.lastPathComponent == importPath(theme).lastPathComponent else { continue }
+            entries.append(theme)
+        }
+        return entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func openPersonal(_ theme: PersonalTheme) throws -> NTMFile {
+        let file = try NTMFile(url: importPath(theme))
+        guard sha256Hex(file.data) == theme.id else { throw NTMFile.Failure("本机副本发生变化，请重新导入。") }
+        return try NTMFile(data: file.data, name: theme.shareName)
+    }
+
+    func removePersonal(_ theme: PersonalTheme) throws {
+        try FileManager.default.removeItem(at: importPath(theme))
+    }
+}

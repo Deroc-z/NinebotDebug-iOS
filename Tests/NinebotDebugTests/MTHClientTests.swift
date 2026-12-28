@@ -120,8 +120,9 @@ private final class ThemeDevice {
             reply[6] = active
             reply.putMTH(6, at: 12)
         case 32, 33:
-            XCTAssertEqual(start, slot == 255 ? 0 : Int(sequence))
-            XCTAssertEqual(len, slot == 255 ? 0 : 1)
+            let guardedBuiltin = slot == 255 && len == 1
+            XCTAssertEqual(start, slot == 255 && !guardedBuiltin ? 0 : Int(sequence))
+            XCTAssertEqual(len, slot == 255 && !guardedBuiltin ? 0 : 1)
             XCTAssertEqual(crc, slot == 255 ? 0 : sum)
             if op == 32 { active = slot } else { installed = false }
             sequence &+= 1
@@ -933,5 +934,381 @@ extension MTHClientTests {
             XCTAssertThrowsError(try device.client().upload(file, activate: false) { _, _ in })
             XCTAssertEqual(device.ops, ["MKT1", "MKT2"].contains(suffix) ? [1, 16] : [1])
         }
+    }
+}
+
+extension MTHClientTests {
+    func testDelayedFlashIsPolledWithoutReplayingCommit() throws {
+        for lost in [false, true] {
+            let device = ThemeDevice()
+            let client = device.client()
+            client.pollInterval = 0.002
+            var staleReads = 0
+            device.adjust = { packet, reply in
+                if lost, packet[5] == 18 { throw URLError(.networkConnectionLost) }
+                if packet[5] == 2, staleReads < 2 {
+                    staleReads += 1
+                    reply[6] = 255
+                    reply[24 + 6 * 64] = 0
+                }
+            }
+            let list = try client.upload(fixture(), activate: true) { _, _ in }
+            XCTAssertEqual(list.active, 6)
+            XCTAssertEqual(staleReads, 2)
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+            XCTAssertEqual(device.ops.filter { $0 == 2 }.count, 3)
+            XCTAssertTrue(device.ops.suffix(3).allSatisfy { $0 == 2 })
+        }
+    }
+
+    func testCommitRecoveryLimitsReconnectsAndHonorsCancellation() throws {
+        for cancel in [false, true] {
+            let device = ThemeDevice()
+            let client = device.client()
+            client.pollInterval = 0.001
+            device.adjust = { [unowned device] packet, _ in
+                if packet[5] == 18 || (packet[5] == 1 && device.installed) {
+                    throw URLError(.timedOut)
+                }
+            }
+            if cancel { client.verifyReconnect = { throw CancellationError() } }
+            XCTAssertThrowsError(try client.upload(fixture(), activate: true) {
+                XCTAssertLessThan($0, $1)
+            }) { error in XCTAssertEqual(error is CancellationError, cancel) }
+            XCTAssertEqual(device.connections.count, cancel ? 1 : 4)
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+        }
+    }
+
+    func testCommitWindowEndsWithNoRecordWithoutSecondWrite() throws {
+        let device = ThemeDevice()
+        let client = device.client()
+        client.commitBudget = 0.05
+        client.pollInterval = 0.005
+        device.adjust = { [unowned device] packet, _ in
+            if packet[5] == 18 { device.installed = false }
+        }
+        XCTAssertThrowsError(try client.upload(fixture(), activate: false) { XCTAssertLessThan($0, $1) }) {
+            XCTAssertTrue($0.localizedDescription.contains("未在槽位"))
+        }
+        XCTAssertGreaterThan(device.ops.filter { $0 == 2 }.count, 1)
+        XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+    }
+
+    func testMKT2StagedActivationChecksEachCatalogBeforeProceeding() throws {
+        let file = try fixture()
+        for failure in [false, true] {
+            let device = ThemeDevice()
+            device.active = 1
+            device.adjust = { request, reply in
+                if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+                if request[5] == 2 {
+                    let i = 24 + 64
+                    reply[i] = 1
+                    reply.putMTH(900, at: i + 4)
+                    reply.replaceSubrange((i + 12)..<(i + 15), with: "old".utf8)
+                    if failure && reply[6] == 255 { reply.putMTH(901, at: i + 4) }
+                }
+            }
+            let client = device.client()
+            if failure {
+                XCTAssertThrowsError(try ThemeAction.stagedUpload(file).run(client: client) { _ in })
+                XCTAssertFalse(device.ops.contains(16))
+                XCTAssertEqual(device.ops, [1, 2, 32, 2])
+            } else {
+                let result = try ThemeAction.stagedUpload(file).run(client: client) { _ in }
+                XCTAssertEqual(result.active, 6)
+                XCTAssertEqual(device.ops, [1, 2, 32, 2, 16, 17, 17, 17, 18, 2, 32, 2])
+                XCTAssertEqual(device.requests[2][6], 255)
+                XCTAssertEqual(device.requests[2].mthNumber(16), 1)
+                XCTAssertEqual(device.requests[4][6], 0)
+                XCTAssertEqual(device.requests[10].mthNumber(20), file.sum)
+            }
+            XCTAssertFalse(device.ops.contains(33))
+        }
+    }
+
+    func testStagedActivationRequiresMKT2AndVerifiedTheme() throws {
+        let file = try fixture()
+        let old = ThemeDevice()
+        XCTAssertThrowsError(try ThemeAction.stagedUpload(file).run(client: old.client()) { _ in })
+        XCTAssertEqual(old.ops, [1])
+        let corrupt = ThemeDevice()
+        corrupt.adjust = { [unowned corrupt] request, reply in
+            if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+            if request[5] == 18 { corrupt.sum ^= 1 }
+        }
+        XCTAssertThrowsError(try ThemeAction.stagedUpload(file).run(client: corrupt.client()) { _ in })
+        XCTAssertFalse(corrupt.ops.contains(32))
+        XCTAssertEqual(corrupt.ops.filter { $0 == 18 }.count, 1)
+    }
+
+    func testJournalMatchesSameVehicleOnNextLaunchAndNeverReplaysCommit() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        func journal(_ serial: String = "not-logged") -> ThemeUploadJournal {
+            ThemeUploadJournal(session: VehicleSession(deviceID: id, serial: serial, generation: UUID()), defaults: defaults)
+        }
+        let device = ThemeDevice()
+        let file = try fixture()
+        device.adjust = { packet, _ in if packet[5] == 18 { throw CancellationError() } }
+        XCTAssertThrowsError(try device.client().upload(file, activate: false, journal: journal()) { _, _ in })
+        let record = try XCTUnwrap(journal().load())
+        XCTAssertTrue(record.awaitingSave)
+        XCTAssertEqual(record.slot, 6)
+        XCTAssertNil(journal("other").load())
+        let dump = String(decoding: try JSONEncoder().encode(record), as: UTF8.self)
+        for token in ["demo", "not-logged", id.uuidString, file.name] { XCTAssertFalse(dump.contains(token)) }
+        device.adjust = nil
+        device.requests.removeAll()
+        device.installed = false
+        XCTAssertThrowsError(try device.client().upload(file, activate: false, journal: journal()) { _, _ in })
+        XCTAssertEqual(device.ops, [1, 2])
+        XCTAssertNotNil(journal().load())
+        device.installed = true
+        let list = try device.client().upload(file, activate: false, journal: journal()) { _, _ in }
+        XCTAssertEqual(list.slots.first?.id, 6)
+        XCTAssertNil(journal().load())
+        XCTAssertEqual(device.ops, [1, 2, 1, 2])
+    }
+}
+
+extension MTHClientTests {
+    @MainActor
+    func testStagedUploadRequiresHotspotConfirmationBeforeBuiltinSwitch() async throws {
+        let file = try fixture()
+        for confirm in [false, true] {
+            let device = ThemeDevice()
+            device.adjust = { request, reply in
+                if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+            }
+            let link = UpgradeHotspotStub()
+            let model = connectedModel(link)
+            let session = try XCTUnwrap(model.vehicleSession)
+            let job = Task {
+                try await model.runThemeAction(.stagedUpload(file), session: session,
+                    makeClient: { _ in device.client() }) { _ in }
+            }
+            let prompt = try await waitForHotspotPrompt(model, title: "确认上传")
+            XCTAssertTrue(prompt.message.contains("先切回内置主题"))
+            XCTAssertTrue(prompt.message.contains("原槽位不会删除"))
+            XCTAssertTrue(device.ops.isEmpty)
+            XCTAssertEqual(link.events, ["read", "join"])
+            if confirm {
+                prompt.onConfirm()
+                let saved = try await job.value
+                XCTAssertEqual(saved.active, 6)
+                XCTAssertEqual(device.ops.filter { $0 == 32 }.count, 1)
+                XCTAssertGreaterThanOrEqual(link.events.filter { $0 == "verify" }.count, 4)
+            } else {
+                prompt.onCancel?()
+                do { _ = try await job.value; XCTFail("不得切换或上传") }
+                catch is CancellationError {}
+                XCTAssertTrue(device.ops.isEmpty)
+            }
+            XCTAssertFalse(model.extraBusy)
+            XCTAssertNil(model.confirm)
+        }
+    }
+
+    func testStagedSelectLossAndStaleCatalogDoNotReplay() throws {
+        let device = ThemeDevice()
+        let client = device.client()
+        client.pollInterval = 0.002
+        device.sequence = .max // COMMIT wraps to zero.
+        var stale = false
+        device.adjust = { [unowned device] request, reply in
+            if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+            if request[5] == 32 {
+                stale = true
+                throw URLError(.timedOut)
+            }
+            if request[5] == 2 && stale {
+                stale = false
+                reply[6] = 255
+                reply.putMTH(device.sequence &- 1, at: 20)
+            }
+        }
+        let list = try client.upload(fixture(), activate: true, staged: true) { _, _ in }
+        XCTAssertEqual(list.active, 6)
+        XCTAssertEqual(Array(device.ops.suffix(4)), [32, 1, 2, 2])
+        XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+        XCTAssertEqual(device.ops.filter { $0 == 32 }.count, 1)
+    }
+
+    func testStagedUploadStopsAtSessionOrSequenceChange() throws {
+        let file = try fixture()
+        for event in ["session", "sequence", "limit"] {
+            let device = ThemeDevice()
+            let client = device.client()
+            device.adjust = { [unowned device] request, reply in
+                if request[5] == 1 {
+                    if event == "limit", device.installed { reply.putMTH(1024, at: 12) }
+                    reply.append(Data("MKT2".utf8))
+                }
+                if request[5] == 18 {
+                    if event == "sequence" { device.sequence &+= 1 }
+                    if event == "limit" { throw URLError(.timedOut) }
+                }
+            }
+            client.verifyNetwork = { [unowned device] _ in
+                if event == "session", !device.received.isEmpty { throw CancellationError() }
+            }
+            XCTAssertThrowsError(try client.upload(file, activate: true, staged: true) { XCTAssertLessThan($0, $1) })
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, event == "session" ? 0 : 1)
+            XCTAssertFalse(device.ops.contains(32))
+            XCTAssertFalse(device.ops.contains(33))
+        }
+    }
+
+    func testStagedStatusFourStopsWithoutDuplicateWrites() throws {
+        let file = try fixture()
+        for refused: UInt8 in [16, 18, 2, 32] {
+            let device = ThemeDevice()
+            device.adjust = { request, reply in
+                if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+            }
+            device.reject = { [unowned device] request in
+                if refused == 2, !device.installed { return 0 }
+                return request[5] == refused ? 4 : 0
+            }
+            device.errorFrame = { reply in
+                reply.putMTH(4, at: 12)
+                reply.putMTH(0x3452_5245, at: 20)
+            }
+            XCTAssertThrowsError(try device.client().upload(file, activate: true, staged: true) {
+                XCTAssertLessThan($0, $1)
+            }) {
+                XCTAssertTrue($0.localizedDescription.contains("状态 4"))
+                XCTAssertTrue($0.localizedDescription.contains("画布"))
+            }
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, refused == 16 ? 0 : 1)
+            XCTAssertEqual(device.ops.filter { $0 == 32 }.count, refused == 32 ? 1 : 0)
+            XCTAssertFalse(device.ops.contains(33))
+        }
+    }
+
+    func testCommitDeadlineRejectsLateSuccessAndNeverActivates() throws {
+        let device = ThemeDevice()
+        let client = device.client()
+        client.commitBudget = 0.015
+        device.adjust = { [unowned device] request, reply in
+            if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+            if request[5] == 2 && device.installed { Thread.sleep(forTimeInterval: 0.04) }
+        }
+        XCTAssertThrowsError(try client.upload(fixture(), activate: true, staged: true) { XCTAssertLessThan($0, $1) })
+        XCTAssertFalse(device.ops.contains(32))
+        XCTAssertEqual(device.ops.filter { $0 == 18 }.count, 1)
+    }
+
+    func testPartialJournalCannotProveSaveOrResumeIntoAnotherService() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let id = UUID()
+        func journal() -> ThemeUploadJournal {
+            let session = VehicleSession(deviceID: id, serial: "demo-serial", generation: UUID())
+            return ThemeUploadJournal(session: session, defaults: defaults)
+        }
+        let device = ThemeDevice()
+        let file = try fixture()
+        device.reject = { packet in
+            if packet[5] == 17, packet.mthNumber(12) == 384 { throw CancellationError() }
+            return 0
+        }
+        XCTAssertThrowsError(try device.client().upload(file, activate: false, journal: journal()) { _, _ in })
+        let entry = try XCTUnwrap(journal().load())
+        XCTAssertFalse(entry.awaitingSave)
+        XCTAssertEqual(entry.confirmed, 384)
+        device.reject = nil
+        device.requests.removeAll()
+        device.installed = true
+        XCTAssertFalse(entry.saved(in: try device.client().catalog()))
+        XCTAssertThrowsError(try device.client().upload(file, activate: false, journal: journal()) { _, _ in })
+        device.installed = false
+        device.adjust = { request, reply in
+            if request[5] == 1 { reply.append(Data("MKT2".utf8)) }
+        }
+        XCTAssertThrowsError(try device.client().upload(file, activate: false, journal: journal()) { _, _ in })
+        XCTAssertTrue(device.ops.allSatisfy { $0 == 1 || $0 == 2 })
+        XCTAssertEqual(journal().load(), entry)
+        device.adjust = nil
+        let list = try device.client().upload(file, activate: false, journal: journal()) { _, _ in }
+        XCTAssertEqual(list.slots.first?.id, 6)
+        XCTAssertEqual(device.requests.first { $0[5] == 17 }?.mthNumber(12), 384)
+        XCTAssertNil(journal().load())
+    }
+}
+
+extension MTHClientTests {
+    func testCapabilityNeedsExactSuccessfulMKT2HelloAndDoesNotChangeActiveSlot() throws {
+        let device = ThemeDevice()
+        let client = device.client()
+        for (body, code, expected): (String, UInt8, Bool) in [
+            ("MKT2", 0xa1, true), ("MKT2", 0, false), ("MKT2", 0xa2, false),
+            ("MKT1", 0xa1, false), ("", 0xa1, false)
+        ] {
+            device.adjust = { packet, reply in
+                if packet[5] == 1 { reply[6] = code; reply.append(Data(body.utf8)) }
+            }
+            let list = try client.catalog()
+            XCTAssertEqual(list.active, 255)
+            XCTAssertEqual(list.helloCapability, code)
+            XCTAssertEqual(list.reportsTrueColorV1, expected)
+        }
+        device.reject = { _ in 4 }
+        XCTAssertThrowsError(try client.catalog())
+    }
+
+    func testChangedCapabilityOnReconnectStopsBeforeResumingOrMarkingSaved() throws {
+        for op: UInt8 in [17, 18] {
+            let device = ThemeDevice()
+            device.adjust = { [unowned device] packet, reply in
+                if packet[5] == 1 {
+                    reply[6] = device.connections.count == 1 ? 0xa1 : 0
+                    reply.append(Data("MKT2".utf8))
+                }
+                if packet[5] == op { throw URLError(.timedOut) }
+            }
+            XCTAssertThrowsError(try device.client().upload(fixture(), activate: false) {
+                XCTAssertLessThan($0, $1)
+            })
+            XCTAssertEqual(device.ops.filter { $0 == 16 }.count, 1)
+            XCTAssertEqual(device.ops.filter { $0 == 18 }.count, op == 18 ? 1 : 0)
+            XCTAssertEqual(device.ops.last, 1)
+        }
+    }
+
+    func testCapabilityChangeInvalidatesManualMutationsAndPendingRecord() throws {
+        let device = ThemeDevice()
+        var capability: UInt8 = 0xa1
+        device.adjust = { request, reply in
+            if request[5] == 1 { reply[6] = capability; reply.append(Data("MKT2".utf8)) }
+        }
+        let file = try fixture()
+        let first = try device.client().upload(file, activate: false) { _, _ in }
+        let record = ThemeUploadJournal.Checkpoint(
+            fileDigest: sha256Hex(file.data), slugDigest: sha256Hex(Data("demo".utf8)),
+            size: file.data.count, crc: file.sum, slot: 6, confirmed: file.data.count,
+            awaitingSave: true, receiverLimit: first.limit, marketReceiver: true, market2: true,
+            helloCapability: first.helloCapability
+        )
+        XCTAssertTrue(record.saved(in: first))
+        capability = 0
+        let refreshed = try device.client().catalog()
+        XCTAssertFalse(record.saved(in: refreshed))
+        XCTAssertThrowsError(try device.client().select(6, from: first))
+        XCTAssertThrowsError(try device.client().delete(6, from: first))
+        XCTAssertFalse(device.ops.contains(32) || device.ops.contains(33))
+
+        var old = record
+        old.helloCapability = nil
+        let bytes = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("helloCapability"))
+        let decoded = try JSONDecoder().decode(ThemeUploadJournal.Checkpoint.self, from: bytes)
+        XCTAssertTrue(decoded.saved(in: refreshed))
+        XCTAssertFalse(decoded.saved(in: first))
     }
 }

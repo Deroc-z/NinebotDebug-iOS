@@ -3,15 +3,27 @@ import Foundation
 enum ThemeAction: Sendable {
     case refresh
     case storage
+    case diagnostics
+    case stagedUpload(NTMFile)
     case cleanStorage(MTHCatalog)
     case upload(NTMFile, Bool)
     case select(Int, MTHCatalog)
     case delete(MTHSlot, MTHCatalog)
 
+    var transfer: (file: NTMFile, activate: Bool, staged: Bool)? {
+        switch self {
+        case .upload(let file, let activate): return (file, activate, false)
+        case .stagedUpload(let file): return (file, true, true)
+        default: return nil
+        }
+    }
+
     var label: String {
         switch self {
         case .refresh: return "刷新主题槽位"
         case .storage: return "读取存储空间"
+        case .diagnostics: return "只读核对主题文件"
+        case .stagedUpload(let file): return "分步上传并启用「\(file.name)」"
         case .cleanStorage: return "清理主题残留"
         case .upload(let file, let activate): return (activate ? "上传并启用" : "上传") + "「\(file.name)」"
         case .select(255, _): return "恢复内置主题"
@@ -26,7 +38,8 @@ enum ThemeAction: Sendable {
         case .upload(let file, let activate):
             return "上传 \(file.data.count) 字节，上传后启用=\(activate)，主表指令 10=\(file.usesNeedleSmoothing)"
         case .delete(let item, _): return "删除槽位 \(item.id + 1)"
-        case .refresh, .select, .storage, .cleanStorage: return label
+        case .stagedUpload(let file): return "分步上传并启用 \(file.data.count) 字节"
+        case .refresh, .select, .storage, .cleanStorage, .diagnostics: return label
         }
     }
 
@@ -37,9 +50,12 @@ enum ThemeAction: Sendable {
         switch self {
         case .refresh: return try client.catalog()
         case .storage: return try client.storage(session: session)
+        case .diagnostics: return try client.diagnostics()
         case .cleanStorage(let catalog): return try client.cleanStorage(from: catalog, session: session)
-        case .upload(let file, let activate):
-            return try client.upload(file, activate: activate) { offset, total in
+        case .upload, .stagedUpload:
+            guard let request = transfer else { throw NTMFile.Failure("未选择主题") }
+            return try client.upload(request.file, activate: request.activate, staged: request.staged,
+                                     journal: session.map { ThemeUploadJournal(session: $0) }) { offset, total in
                 if total > 0 { progress(min(100, offset * 100 / total)) }
             }
         case .select(let id, let catalog): return try client.select(id, from: catalog)

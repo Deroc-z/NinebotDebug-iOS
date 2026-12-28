@@ -171,24 +171,28 @@ final class BundledTFTTests: XCTestCase {
         XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: digest, isTFT: false))
     }
 
-    func testPrePageRouterImportsKeepVersionAndBoardChecks() throws {
+    func testPreviousPageImportsKeepVersionAndBoardChecks() throws {
         for (version, digest, build) in [
+            ("2.5.17", "470c309f5cff674cd2a99f1c670d0f27d295a1546356167fd55073327b091678", "Build 151"),
+            ("2.6.2", "a69b955b2a567634725816b342e7bcd4a116d27f5a2cf07d6f7f0c0c10f565d5", "Build 151"),
+            ("2.5.17", "a8a03a2e05664f8650f32f9dbb950e5c5040fa84ffb09a80afbe659ce6a1bd17", "Build 150"),
+            ("2.6.2", "d8205ebf727d6488b3852edf9f69cab05ecb605b9f7ba9eab3429c04e49480e8", "Build 150"),
             ("2.6.2", "e4cd055d3855b912fb80b77d88ff5b91165bd7b18637cc9d2151597fc0ba6776", "Build 149"),
             ("2.5.17", "0e85b2fa56531886caee30839edc5c736423f94d023168219161afa7baa0f29a", "Build 148")
         ] {
             let label = try XCTUnwrap(FirmwareCatalog.externalFirmwareLabel(sha256: digest, isTFT: true))
             XCTAssertTrue(label.contains(version) && label.contains(build))
-            XCTAssertFalse(label.contains("Build 150"))
+            XCTAssertFalse(label.contains("Build 152"))
             XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: digest, isTFT: false))
         }
     }
 
     func testMarket8KnownHashesAndShopOnlyPackaging() throws {
         let cases: [(FirmwareAsset, String, Int, String)] = [
-            (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW150_Market8_QEMU.bin",
-             4_113_808, "a8a03a2e05664f8650f32f9dbb950e5c5040fa84ffb09a80afbe659ce6a1bd17"),
-            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW150_Market8_QEMU.bin",
-             4_076_640, "d8205ebf727d6488b3852edf9f69cab05ecb605b9f7ba9eab3429c04e49480e8")
+            (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW152_Market8_QEMU.bin",
+             4_115_896, "4b9057d26f88649af37e6da64ca624bfca8007cbbba9d6fba8e57af017f564de"),
+            (FirmwareCatalog.mmax2TftMarket8_262, "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW152_Market8_QEMU.bin",
+             4_081_464, "7d3a8789f93c59d982180d895a0af07f02fb908f42a1185e0545725b1ab16f7e")
         ]
         for (asset, name, size, hash) in cases {
             XCTAssertEqual(asset.fileName, name)
@@ -196,8 +200,8 @@ final class BundledTFTTests: XCTestCase {
             XCTAssertEqual(asset.size, size)
             XCTAssertTrue(asset.thirdParty)
             XCTAssertTrue(asset.label.contains("八槽主题上传"))
-            XCTAssertTrue(asset.label.contains("Build 150"))
-            XCTAssertTrue(asset.label.contains("真彩主表"))
+            XCTAssertTrue(asset.label.contains("Build 152"))
+            XCTAssertTrue(asset.label.contains("真彩主表＋真彩子页"))
             XCTAssertTrue(asset.label.contains("投屏小窗"))
             XCTAssertEqual(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: true), asset.label)
             XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: false))
