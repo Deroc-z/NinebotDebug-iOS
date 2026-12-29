@@ -999,7 +999,7 @@ enum FirmwareCatalog {
         let entry = FirmwareIndex.local().entries.first { $0.sha256 == sha256 }
         if let entry, !entry.isBase {
             guard entry.isTFT == isTFT else { throw BLEError.message("所选文件与 DIS / TFT 写入目标不符。") }
-            if label == nil { label = entry.label }
+            if label == nil { label = entry.displayName }
         }
         var isV341Theme = false
         guard sha256 != F2ZLightingGenerator.baseHash, !F2ZLightingGenerator.hasLightingMarker(data) else {

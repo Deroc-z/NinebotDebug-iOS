@@ -35,6 +35,10 @@ struct FlashTabView: View {
                     Section { activeUpdate }
                 }
 
+                if !model.firmwareUpdates.isEmpty {
+                    Section { FirmwareUpdateNotice(model: model, importing: readingFirmware != nil) }
+                }
+
                 vehicleCardSection
 
                 if !model.writingFirmware, model.vehicleSession != nil, let record = model.interruptedWrite {
@@ -288,7 +292,7 @@ struct FlashTabView: View {
         let item = model.firmwareIndex.entries.first {
             $0.profile == record.profileName && $0.writeKind == record.kind && $0.sha256 == record.sha256
         }
-        let label = record.isCustom ? record.kind.logTitle : item?.label ?? "SHA-256 " + record.sha256.prefix(16)
+        let label = record.isCustom ? record.kind.logTitle : item?.displayName ?? "SHA-256 " + record.sha256.prefix(16)
         return Section {
             VStack(alignment: .leading, spacing: 6) {
                 Label("上次写入未完成 · 约 \(record.percent)%", systemImage: "exclamationmark.triangle.fill")
@@ -513,7 +517,7 @@ struct FlashTabView: View {
                         Text(FirmwareCatalog.mmax2TftStockNote)
                         Text(FirmwareCatalog.mmax2TftCardToggle262Note)
                         #if THEME_STORE && !NTM_LOCAL
-                        Text("只有标注「八槽主题上传」的测试版支持接收主题，投屏小窗默认开启。两版仅在 QEMU 验证，未验证实车兼容性。")
+                        Text("标注「主题固件」的两个测试版支持八槽主题上传，投屏小窗默认开启。仅在 QEMU 验证，实车兼容性待验证。")
                         #endif
                         Text("v2.5.17 参考包基于 M3 95C TFT，显示已在 QEMU 验证，MMAX2 110P 实车兼容性待验证。仅限已认证的 1RDA 车辆写入。")
                     } else if model.profile == .mzmix2024 {

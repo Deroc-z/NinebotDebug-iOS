@@ -317,6 +317,8 @@ final class AppModel: ObservableObject {
     var awaitingThemeRetry = false
     #endif
     @Published private(set) var firmwareIndex = FirmwareIndex.local()
+    @Published private(set) var firmwareUpdates: [FirmwareUpdate] = []
+    private var nextFirmwareCheck: Date = .distantPast
     @Published private(set) var firmwareDownloadID: String?
     @Published private(set) var refreshingFirmware = false
     @Published private(set) var firmwareNotice = ""
@@ -795,7 +797,22 @@ final class AppModel: ObservableObject {
         checks[entry.sha256] ?? (FirmwareFiles.contains(entry.asset) ? "校验中…" : "未下载")
     }
 
-    func verifyProfile(force: Bool = false) {
+    func pendingUpdate(for entry: FirmwareEntry) -> FirmwareUpdate? {
+        firmwareUpdates.first { $0.target == entry }
+    }
+
+    /// When a former current release has its own history row, only that row
+    /// may delete it. A same-version replacement has no separate row.
+    func cachedDownload(for entry: FirmwareEntry) -> FirmwareDownload? {
+        if let update = pendingUpdate(for: entry) {
+            let old = update.downloaded
+            return firmwareEntries.contains { $0.sha256 == old.sha256 } ? nil : old
+        }
+        return FirmwareFiles.hasCached(sha256: entry.sha256) ? FirmwareDownload(entry) : nil
+    }
+
+    func verifyProfile(force: Bool = false, installed: FirmwareEntry? = nil) {
+        firmwareUpdates = FirmwareFiles.downloads.updates(in: firmwareIndex, preferredProfile: profile, installed: installed)
         let profile = self.profile
         let entries = firmwareEntries
         let request = UUID()
@@ -829,8 +846,9 @@ final class AppModel: ObservableObject {
     }
 
     @discardableResult
-    func refreshFirmwareIndex() async -> Bool {
-        guard canManageFirmware else { return false }
+    func refreshFirmwareIndex(automatic: Bool = false) async -> Bool {
+        guard canManageFirmware, !automatic || Date() >= nextFirmwareCheck else { return false }
+        nextFirmwareCheck = Date().addingTimeInterval(60)
         refreshingFirmware = true
         defer { refreshingFirmware = false }
         do {
@@ -842,6 +860,7 @@ final class AppModel: ObservableObject {
                 firmwareIndex = index
                 verifyProfile()
             }
+            nextFirmwareCheck = Date().addingTimeInterval(15 * 60)
             firmwareNotice = "目录已更新 · \(Date().formatted(date: .omitted, time: .shortened))"
             return true
         } catch {
@@ -852,11 +871,22 @@ final class AppModel: ObservableObject {
 
     func downloadFirmware(_ entry: FirmwareEntry) {
         guard canManageFirmware, firmwareEntries.contains(entry) else { return }
-        startDownload(entry, replacing: nil)
+        if let update = pendingUpdate(for: entry) {
+            requestFirmwareUpdate(update)
+        } else {
+            startDownload(entry, replacing: nil)
+        }
     }
 
     func updateFirmware(_ old: FirmwareEntry) {
-        guard canManageFirmware, firmwareEntries.contains(old), FirmwareFiles.contains(old.asset) else { return }
+        guard canManageFirmware, firmwareEntries.contains(old) else { return }
+        if let update = pendingUpdate(for: old) ?? firmwareUpdates.first(where: {
+            $0.downloaded.sha256 == old.sha256 && $0.downloaded.profile == old.profile
+        }) {
+            requestFirmwareUpdate(update)
+            return
+        }
+        guard FirmwareFiles.contains(old.asset) else { return }
         Task { [weak self] in
             guard let self, await self.refreshFirmwareIndex() else { return }
             guard self.canManageFirmware, self.profile.rawValue == old.profile,
@@ -867,24 +897,51 @@ final class AppModel: ObservableObject {
                 } else {
                     self.startDownload(next, replacing: nil)
                 }
-                return
+            } else if FirmwareFiles.hasCached(sha256: next.sha256) {
+                self.firmwareNotice = "新版本已下载"
+            } else {
+                self.requestFirmwareUpdate(FirmwareUpdate(downloaded: FirmwareDownload(old, pinHistory: false), target: next))
             }
-            self.confirm = ConfirmState(title: "更新已下载的固件？",
-                message: "\(old.label)\n↓\n\(next.label)\n\n新文件校验通过后才移除这份旧缓存。不会写入车辆。",
-                confirmLabel: "下载更新", destructive: false, onConfirm: { [weak self] in
-                    guard let self else { return }
-                    self.confirm = nil
-                    guard self.canManageFirmware, self.firmwareEntries.contains(next) else { return }
-                    self.startDownload(next, replacing: old)
-                })
         }
     }
 
-    private func startDownload(_ entry: FirmwareEntry, replacing old: FirmwareEntry?) {
+    // Both the home notice and a swipe update only the cache. A home action
+    // never changes the selected vehicle or creates a write request.
+    private func canUpdate(_ update: FirmwareUpdate) -> Bool {
+        canManageFirmware && update.target.isVisible &&
+            firmwareIndex.updateTarget(for: update.downloaded) == update.target &&
+            FirmwareFiles.hasCached(sha256: update.downloaded.sha256) &&
+            !FirmwareFiles.hasCached(sha256: update.target.sha256)
+    }
+
+    func requestFirmwareUpdate(_ update: FirmwareUpdate) {
+        guard canUpdate(update) else { return }
+        let next = update.target
+        let detail = sharesFirmware(update.downloaded)
+            ? "旧文件仍供其他车型使用，将保留在本机。"
+            : "新文件校验通过后才移除旧文件。"
+        confirm = ConfirmState(title: "更新\(update.board)固件？",
+            message: "\(update.title)\n\(update.change)\n\n\(detail)只更新本机文件，不会写入车辆。",
+            confirmLabel: "下载更新", destructive: false, onConfirm: { [weak self] in
+                guard let self else { return }
+                self.confirm = nil
+                guard self.canUpdate(update) else { return }
+                self.startDownload(next, replacing: update.downloaded)
+            }, onCancel: { [weak self] in self?.confirm = nil })
+    }
+
+    private func sharesFirmware(_ old: FirmwareDownload) -> Bool {
+        firmwareIndex.entries.contains {
+            $0.sha256 == old.sha256 && ($0.profile != old.profile || $0.kind != old.kind || $0.version != old.version)
+        }
+    }
+
+    private func startDownload(_ entry: FirmwareEntry, replacing old: FirmwareDownload?) {
         firmwareDownloadID = entry.id
         firmwareNotice = "正在下载并校验固件…"
         Task {
-            defer { firmwareDownloadID = nil; verifyProfile() }
+            var installed: FirmwareEntry?
+            defer { firmwareDownloadID = nil; verifyProfile(installed: installed) }
             do {
                 let source = entry.source
                 let bytes = try await FirmwareDownloadClient.file(revision: entry.revision, path: entry.path,
@@ -892,37 +949,47 @@ final class AppModel: ObservableObject {
                 try await Task.detached(priority: .userInitiated) {
                     try FirmwareFiles.install(entry, from: bytes)
                 }.value
-                if let old, old.sha256 != entry.sha256, isOperationIdle, confirm == nil,
-                   tftHotspotRecovery == nil, old.profile == profile.rawValue,
-                   !firmwareIndex.entries.contains(where: { $0.profile != old.profile && $0.sha256 == old.sha256 }) {
-                    try FirmwareFiles.remove(old.asset)
-                }
+                installed = entry
                 firmwareNotice = "已校验，可离线使用"
+                if let old, old.sha256 != entry.sha256, isOperationIdle, confirm == nil,
+                   tftHotspotRecovery == nil, !sharesFirmware(old) {
+                    do { try FirmwareFiles.removeCached(sha256: old.sha256) }
+                    catch { firmwareNotice = "新版已校验，旧文件清理失败" }
+                }
             } catch {
                 firmwareNotice = "下载或保存失败，请重试"
-                alert = AlertState(title: "固件未更新", message: "\(entry.label)\n\(error.localizedDescription)")
+                alert = AlertState(title: "固件未更新", message: "\(entry.displayName)\n\(error.localizedDescription)")
             }
         }
     }
 
     func removeFirmware(_ entry: FirmwareEntry) {
         guard canManageFirmware, firmwareEntries.contains(entry) else { return }
-        let shared = firmwareIndex.entries.contains { $0.profile != entry.profile && $0.sha256 == entry.sha256 }
-        let detail = shared ? "其他共用此文件的车型也需要重新下载。" : "需要时可重新下载。"
+        guard let local = cachedDownload(for: entry) else { return }
+        let file: String
+        if local.sha256 == entry.sha256 {
+            file = entry.displayName
+        } else {
+            let name = local.version == entry.version ? entry.displayName : entry.profile + " · " + (entry.isTFT ? "TFT" : "DIS")
+            let version = local.version.isEmpty || name.contains(local.version) ? "" : " v" + local.version
+            file = "\(name)\(version)\n本机 SHA-256 \(local.sha256.prefix(8))"
+        }
+        let detail = sharesFirmware(local) ? "其他共用此文件的车型也需要重新下载。" : "需要时可重新下载。"
         confirm = ConfirmState(title: "删除已下载的固件？",
-            message: "\(entry.label)\n\n只删除本机文件，不影响车辆。\n\(detail)",
+            message: "\(file)\n\n只删除本机文件，不影响车辆。\n\(detail)",
             confirmLabel: "删除", destructive: true, onConfirm: { [weak self] in
                 guard let self else { return }
                 self.confirm = nil
-                guard self.canManageFirmware, self.firmwareEntries.contains(entry) else { return }
+                guard self.canManageFirmware, self.firmwareEntries.contains(entry),
+                      self.cachedDownload(for: entry) == local else { return }
                 do {
-                    try FirmwareFiles.remove(entry.asset)
+                    try FirmwareFiles.removeCached(sha256: local.sha256)
                     self.firmwareNotice = "已删除本机文件"
                     self.verifyProfile()
                 } catch {
                     self.alert = AlertState(title: "删除失败", message: error.localizedDescription)
                 }
-            })
+            }, onCancel: { [weak self] in self?.confirm = nil })
     }
 
     func checkTftWiFiConnection() {
@@ -1060,14 +1127,14 @@ final class AppModel: ObservableObject {
             let note = item.isMarket ? FirmwareCatalog.market8Note(for: item.asset)
                 : (profile.manualFirmwareWriteNote ?? "请确认硬件型号、版本和来源。实车兼容性待验证。")
             let source = item.thirdParty ? "第三方固件，请核实来源。\n" : ""
-            request = .init(title: item.label, message: "\(item.file)\n\(item.size) 字节 · \(board)\nSHA-256 \(item.sha256)\n\(source)\(note)")
+            request = .init(title: item.displayName, message: "\(item.file)\n\(item.size) 字节 · \(board)\nSHA-256 \(item.sha256)\n\(source)\(note)")
         }
         let transportInstructions = tftTransport.map { "\n\n\($0.instructions)" } ?? ""
         let isCustom = kind == .customDIS || kind == .customTFT
         let warning = isCustom ? nil : firmwareProfileWarning
         let targetInstructions: String
         if let item = alternative {
-            targetInstructions = "请核对目标车型为【\(selection.profile.rawValue)】和所选版本。\(item.label)"
+            targetInstructions = "请核对目标车型为【\(selection.profile.rawValue)】和所选版本。\(item.displayName)"
         } else if kind == .customDIS, customDIS?.isF2ZLighting == true {
             targetInstructions = F2ZLightingGenerator.warning
         } else if kind == .mmax2TftCardToggle262
@@ -1380,7 +1447,7 @@ final class AppModel: ObservableObject {
         writingFirmware = !preparingTFT
         progress = 0
         progressDetail = ""
-        let firmwareTitle = selection.entry?.label ?? kind.logTitle
+        let firmwareTitle = selection.entry?.displayName ?? kind.logTitle
         otaTelemetry = OtaTelemetry(
             firmwareTitle: firmwareTitle,
             transportLabel: tftTransport == .wifi ? "Wi-Fi TCP \(TftWiFiOta.tcpPort)" : "蓝牙 BLE"

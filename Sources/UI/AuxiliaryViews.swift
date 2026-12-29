@@ -83,7 +83,7 @@ struct FirmwarePrerequisiteButton: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.label)
+                    Text(entry.displayName)
                     Text(entry.file).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -128,9 +128,9 @@ struct FirmwareHashView: View {
         if !entries.isEmpty {
             Section {
                 ForEach(entries) { entry in
-                    let state = model.firmwareDownloadID == entry.id ? "下载中…" : model.firmwareState(entry)
+                    let state = model.firmwareDownloadID == entry.id ? "下载中…" : (model.pendingUpdate(for: entry) == nil ? model.firmwareState(entry) : "有更新")
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(entry.label).font(.subheadline.weight(.semibold))
+                        Text(entry.displayName).font(.subheadline.weight(.semibold))
                         Text(entry.file).font(.caption2.monospaced()).foregroundStyle(.secondary)
                         Text("\(entry.size) B · SHA-256").font(.caption2)
                         Text(verbatim: entry.sha256).font(.caption2.monospaced()).foregroundStyle(.secondary)

@@ -41,11 +41,14 @@ enum FirmwareDownloadClient {
         }
     }
 
+    private static func hex(_ value: String, count: Int) -> Bool {
+        value.utf8.count == count && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func validDigest(_ value: String) -> Bool { hex(value, count: 64) }
+
     static func valid(revision: String, path: String, size: Int, sha256: String) -> Bool {
-        func hex(_ value: String, count: Int) -> Bool {
-            value.utf8.count == count && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-        }
-        guard (1...16_777_216).contains(size), hex(revision, count: 40), hex(sha256, count: 64) else { return false }
+        guard (1...16_777_216).contains(size), hex(revision, count: 40), validDigest(sha256) else { return false }
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "Resources", parts[1] == "Firmware" || parts[1] == "Market8" else {
             return false

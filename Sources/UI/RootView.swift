@@ -162,7 +162,7 @@ struct RootView: View {
             )
         }
         .onAppear { model.verifyProfile() }
-        .task { await model.refreshFirmwareIndex() }
+        .task { await model.refreshFirmwareIndex(automatic: true) }
         .onChange(of: model.profile) { _ in
             collapseControls()
             model.verifyProfile()
@@ -181,6 +181,7 @@ struct RootView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 ScreenAwake.reapplyIfNeeded()
+                Task { await model.refreshFirmwareIndex(automatic: true) }
             } else if phase == .background {
                 model.cancelHotspotPreparation()
                 model.stopPowerPolling()

@@ -25,9 +25,11 @@ struct FirmwareEntry: Codable, Identifiable, Equatable {
     var id: String { profile + "/" + kind + "/" + sha256 }
     var isBase: Bool { kind == "lightingBase" }
     var isMarket: Bool { kind == "mmax2TftMarket8_257" || kind == "mmax2TftMarket8_262" }
+    var displayName: String { isMarket ? "MMAX2 110P TFT \(version) 主题固件" : label }
     var writeKind: WriteKind? { WriteKind(rawValue: kind) }
     var isTFT: Bool { !isBase && plainSHA256 == nil }
-    var family: String {
+    var family: String { Self.family(for: kind) }
+    static func family(for kind: String) -> String {
         switch kind {
         case "mmax2TftReference": return "tftStock"
         case "mmax2TftCardToggle": return "mmax2TftCardToggle262"
@@ -145,14 +147,17 @@ struct FirmwareIndex: Codable, Equatable {
 
     /// Never turn a swipe on a 2.5.17 reference image into a hardware branch change.
     func updateTarget(for entry: FirmwareEntry) -> FirmwareEntry? {
-        if entry.isMarket {
-            return entries.filter { $0.isVisible && $0.profile == entry.profile && $0.kind == entry.kind &&
-                $0.version == entry.version }.max { ($0.build ?? 0) < ($1.build ?? 0) }
+        updateTarget(for: FirmwareDownload(entry, pinHistory: false))
+    }
+
+    func updateTarget(for old: FirmwareDownload) -> FirmwareEntry? {
+        let matches = entries.filter { $0.isVisible && $0.profile == old.profile && $0.isTFT == old.isTFT }
+        if old.pinnedVersion || old.kind == "mmax2TftReference" || old.kind == "mmax2TftCardToggle" ||
+            old.kind == "mmax2TftMarket8_257" || old.kind == "mmax2TftMarket8_262" {
+            return matches.filter { $0.kind == old.kind && $0.version == old.version }
+                .max { ($0.build ?? 0) < ($1.build ?? 0) }
         }
-        if entry.kind == "mmax2TftReference" || entry.kind == "mmax2TftCardToggle" {
-            return entries.first { $0.profile == entry.profile && $0.kind == entry.kind && $0.version == entry.version }
-        }
-        return latest(for: entry)
+        return matches.first { !$0.history && $0.family == FirmwareEntry.family(for: old.kind) }
     }
 
     static func decode(_ bytes: Data, current: FirmwareIndex? = nil) throws -> FirmwareIndex {
@@ -212,6 +217,7 @@ struct FirmwareIndex: Codable, Equatable {
 enum FirmwareFiles {
     private static let directory = FileManager.default.urls(for: .applicationSupportDirectory,
                                                             in: .userDomainMask)[0].appendingPathComponent("Firmware-v1")
+    static let downloads = FirmwareDownloadStore(directory: directory)
     static var indexURL: URL { directory.appendingPathComponent("catalog.json") }
 
     private static func url(_ asset: FirmwareAsset) -> URL { directory.appendingPathComponent(asset.sha256) }
@@ -238,7 +244,17 @@ enum FirmwareFiles {
     }
 
     static func remove(_ asset: FirmwareAsset) throws {
-        let path = url(asset)
+        try removeCached(sha256: asset.sha256)
+    }
+
+    static func hasCached(sha256: String) -> Bool {
+        FirmwareDownloadClient.validDigest(sha256) &&
+            FileManager.default.fileExists(atPath: directory.appendingPathComponent(sha256).path)
+    }
+
+    static func removeCached(sha256: String) throws {
+        guard FirmwareDownloadClient.validDigest(sha256) else { throw BLEError.message("无效的固件摘要。") }
+        let path = directory.appendingPathComponent(sha256)
         if FileManager.default.fileExists(atPath: path.path) { try FileManager.default.removeItem(at: path) }
     }
 
