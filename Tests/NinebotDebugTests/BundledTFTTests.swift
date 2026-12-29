@@ -192,7 +192,7 @@ final class BundledTFTTests: XCTestCase {
         }
     }
 
-    func testMarket8KnownHashesAndShopOnlyPackaging() throws {
+    func testMarket8KnownHashesAndShopOnlyFixtures() throws {
         let cases: [(FirmwareAsset, String, Int, String)] = [
             (FirmwareCatalog.mmax2TftMarket8_257, "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW155_Market8_QEMU.bin",
              4_115_888, "0459c7b8c897e0db94acf1f4d37dda149ac31c575a00bc45f8220ae8611bf5e1"),
@@ -210,7 +210,7 @@ final class BundledTFTTests: XCTestCase {
             XCTAssertTrue(asset.label.contains("投屏小窗"))
             XCTAssertEqual(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: true), asset.label)
             XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: false))
-            let url = Bundle.main.url(forResource: name, withExtension: nil, subdirectory: "Market8")
+            let url = Bundle(for: BundledTFTTests.self).url(forResource: name, withExtension: nil, subdirectory: "Market8")
             #if THEME_STORE && !NTM_LOCAL
             XCTAssertNotNil(url)
             XCTAssertEqual(sha256Hex(try FirmwareCatalog.load(asset)), hash)

@@ -491,6 +491,27 @@ final class FirmwareSelectionTests: XCTestCase {
     }
 
     @MainActor
+    func testIndexedConfirmationKeepsExactModelAndOperation() async throws {
+        let owner = vehicle("1RDA")
+        let card = try XCTUnwrap(owner.firmwareEntries.first { $0.kind == "mmax2TftCardToggle" })
+        XCTAssertTrue(card.history)
+        XCTAssertNotNil(owner.writeRestriction(.tftStock, entry: card))
+        XCTAssertNotNil(owner.writeRestriction(.customTFT, entry: card))
+        XCTAssertNil(owner.writeRestriction(.mmax2TftCardToggle, entry: card))
+        let other = vehicle("1RDF")
+        other.selectFirmwareProfile(.mmax2)
+        XCTAssertNotNil(other.writeRestriction(.mmax2TftCardToggle, entry: card))
+        owner.requestWrite(.mmax2TftCardToggle, transport: .bluetooth, entry: card)
+        let prompt = try XCTUnwrap(owner.confirm)
+        XCTAssertTrue(prompt.message.contains(card.file))
+        owner.profile = .mz3_30
+        owner.confirm = nil
+        prompt.onConfirm()
+        XCTAssertNil(owner.confirm)
+        XCTAssertFalse(owner.writingFirmware)
+    }
+
+    @MainActor
     func testBrowsingAndAuthenticationAreIndependent() async {
         let model = vehicle("ZZZZ", authenticated: false)
         model.selectFirmwareProfile(.f90m)

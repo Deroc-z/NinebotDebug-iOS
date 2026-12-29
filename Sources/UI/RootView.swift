@@ -162,6 +162,7 @@ struct RootView: View {
             )
         }
         .onAppear { model.verifyProfile() }
+        .task { await model.refreshFirmwareIndex() }
         .onChange(of: model.profile) { _ in
             collapseControls()
             model.verifyProfile()
@@ -397,7 +398,7 @@ extension AppModel {
         }
         if let warning = firmwareProfileWarning { return warning }
         if profile == .mmax2, !VehicleModelCatalog.normalize(serial).hasPrefix("1RDA") {
-            return "当前序列号不适用 MMAX2 110P 的内置 TFT 固件，这些固件仅限 1RDA。"
+            return "当前序列号不适用 MMAX2 110P 的 TFT 固件，这些固件仅限 1RDA。"
         }
         return nil
     }

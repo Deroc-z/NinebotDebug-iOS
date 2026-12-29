@@ -12,9 +12,9 @@ extension AppModel {
     }
 
     /// 只由传输、校验和重启请求均已完成的分支调用。这里不重复发送重启或写入命令。
-    func schedulePostFlash(after original: VehicleSession, kind: WriteKind, profile: FirmwareProfile) {
+    func schedulePostFlash(after original: VehicleSession, kind: WriteKind, profile: FirmwareProfile, entry: FirmwareEntry? = nil) {
         cancelPostFlash(clear: true)
-        let target = PostFlashTarget(kind: kind, profile: profile)
+        let target = PostFlashTarget(kind: kind, profile: profile, entry: entry)
         let started = Date()
         let screen = ScreenAwake()
         updatePostFlash(.pending, "已传输，等待仪表重启。约 45 秒后自动核对 \(target.board) 版本，请保持供电。")

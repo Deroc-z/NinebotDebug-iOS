@@ -13,8 +13,9 @@ struct TuningTabView: View {
         model.connected && model.authenticated && model.isOperationIdle
     }
 
-    private func canWrite(_ kind: WriteKind) -> Bool {
-        readingFirmware == nil && model.isOperationIdle && model.writeRestriction(kind) == nil
+    private func canWrite(_ kind: WriteKind, entry: FirmwareEntry) -> Bool {
+        readingFirmware == nil && model.canManageFirmware && model.canUseMz3Display &&
+            model.writeRestriction(kind, entry: entry) == nil
     }
 
     var body: some View {
@@ -75,7 +76,7 @@ struct TuningTabView: View {
 
                 if model.profile == .mz3_30 {
                     Section {
-                        mz3Section.disabled(!model.canUseMz3Display)
+                        mz3Section
                     } header: {
                         Text("MZ3 表显")
                     }
@@ -454,7 +455,7 @@ struct TuningTabView: View {
                     IconTile(symbol: "speedometer")
                 }
             }
-            .disabled(model.busy || model.extraBusy)
+            .disabled(!model.canUseMz3Display || model.busy || model.extraBusy)
 
             Button { model.toggleMz3Speed() } label: {
                 Label {
@@ -463,54 +464,44 @@ struct TuningTabView: View {
                     IconTile(symbol: "arrow.triangle.2.circlepath")
                 }
             }
-            .disabled(model.busy || model.extraBusy || model.mz3SpeedDisplay == nil)
+            .disabled(!model.canUseMz3Display || model.busy || model.extraBusy || model.mz3SpeedDisplay == nil)
 
-            Button {
-                model.requestWrite(.mz3SpeedToggleFirmware)
-            } label: {
-                HStack(spacing: 10) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("写入可控速度显示 DIS")
-                            Text(FirmwareCatalog.mz3SpeedToggle.fileName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    } icon: {
-                        IconTile(symbol: "arrow.down.doc")
-                    }
-                    Spacer(minLength: 6)
-                    FirmwareCheckBadge(status: model.checks[FirmwareCatalog.mz3SpeedToggle.fileName])
-                }
-            }
-            .disabled(!canWrite(.mz3SpeedToggleFirmware))
-
-            Button {
-                model.requestWrite(.mz3TftEgg)
-            } label: {
-                HStack(spacing: 10) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("写入 TFT 彩蛋版 v607")
-                            Text(FirmwareCatalog.mz3TftEgg.fileName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    } icon: {
-                        IconTile(symbol: "sparkles")
-                    }
-                    Spacer(minLength: 6)
-                    FirmwareCheckBadge(status: model.checks[FirmwareCatalog.mz3TftEgg.fileName])
-                }
-            }
-            .disabled(!canWrite(.mz3TftEgg))
+            mz3FirmwareButton(.mz3SpeedToggleFirmware, symbol: "arrow.down.doc")
+            mz3FirmwareButton(.mz3TftEgg, symbol: "sparkles")
 
             if !model.canUseMz3Display {
-                Text("连接并认证匹配的 MZ3 30 后才能操作。")
+                Text("可提前下载固件。读取、切换表显或写入前，请连接并认证匹配的 MZ3 30。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mz3FirmwareButton(_ kind: WriteKind, symbol: String) -> some View {
+        if let entry = model.firmwareEntries.first(where: { !$0.history && $0.writeKind == kind }) {
+            let state = model.firmwareState(entry)
+            if state == "OK" {
+                Button {
+                    model.requestWrite(kind, entry: entry)
+                } label: {
+                    HStack(spacing: 10) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("写入 \(entry.label)")
+                                Text(entry.file).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        } icon: {
+                            IconTile(symbol: symbol)
+                        }
+                        Spacer(minLength: 6)
+                        FirmwareCheckBadge(status: state)
+                    }
+                }
+                .disabled(!canWrite(kind, entry: entry))
+            } else {
+                FirmwarePrerequisiteButton(model: model, entry: entry)
+                    .disabled(readingFirmware != nil)
             }
         }
     }

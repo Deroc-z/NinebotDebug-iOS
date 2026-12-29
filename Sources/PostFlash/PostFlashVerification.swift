@@ -45,10 +45,10 @@ struct PostFlashTarget {
     var board: String { isTFT ? "TFT" : "DIS" }
     var probes: [PostFlashProbe] { isTFT ? [.tft, .alternateTft, .reportedTft] : [.dis] }
 
-    init(kind: WriteKind, profile: FirmwareProfile) {
+    init(kind: WriteKind, profile: FirmwareProfile, entry: FirmwareEntry? = nil) {
         isTFT = kind.isTFT
         // 不从导入文件名、车型或主题修订号推断自定义固件版本。
-        guard let asset = kind.bundledAsset(for: profile) else {
+        guard let asset = kind.bundledAsset(for: profile), entry == nil || entry?.sha256 == asset.sha256 else {
             expected = nil
             return
         }

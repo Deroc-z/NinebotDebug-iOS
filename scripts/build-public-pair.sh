@@ -8,18 +8,11 @@ out=$(cd "$out" && pwd)
 scratch=$(mktemp -d "$out/.two-ipa.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 
-# Market8 firmware stays separate from the shared Firmware catalog.
-verify_market8() (
-  cd "$1"
-  test "$(find . -type f ! -name .DS_Store | wc -l)" -eq 3
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW155_Market8_QEMU.bin)" -eq 4115888
-  test "$(stat -f '%z' MMAX2_110P_TFT_v2.6.2_card_toggle_RAW155_Market8_QEMU.bin)" -eq 4081808
-  shasum -a 256 -c - <<'SHA256'
-0459c7b8c897e0db94acf1f4d37dda149ac31c575a00bc45f8220ae8611bf5e1  MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW155_Market8_QEMU.bin
-97571fa70ffdef4886c80ffbcfcc5e2f39fc922f9eed58cab64e0dee733b3b1e  MMAX2_110P_TFT_v2.6.2_card_toggle_RAW155_Market8_QEMU.bin
-c445f66e15fe0823146e03a1eed9c65522566da62d208f71bcbfc9af04ff8422  NOTICE-MiOSFlasher-MIT.txt
+# Verify the source images separately. They are test fixtures, never app resources.
+python3 scripts/verify-firmware-index.py
+shasum -a 256 -c - <<'SHA256'
+c445f66e15fe0823146e03a1eed9c65522566da62d208f71bcbfc9af04ff8422  Resources/Market8/NOTICE-MiOSFlasher-MIT.txt
 SHA256
-)
 
 packages=()
 for edition in regular shop; do
@@ -52,7 +45,7 @@ for edition in regular shop; do
     test -f "$app/Market/index.json"
     test -f "$app/ThemePreview/vm.js"
     test -s "$app/ThemePreview/id6charge.js"
-    verify_market8 "$app/Market8"
+    cmp Resources/Market8/NOTICE-MiOSFlasher-MIT.txt "$app/NOTICE-MiOSFlasher-MIT.txt"
     (cd "$app" && shasum -a 256 -c - <<'BMW'
 4423f51814ed35e168153b7ddaf696943da15788ed7dc702f45ec567e18dffcd  BMW_iD6_R7_Boot.ntm
 591a96d97992fa1d7dd38c09131e7b436d40fe407c8bafd3e838ce6974df2b8b  Market/bmw_id6_compat.png
@@ -65,12 +58,16 @@ BMW
     test ! -e "$app/BMW_iD6_R7_Boot.ntm"
     test ! -e "$app/ThemePreview"
     test ! -e "$app/Market"
-    test ! -e "$app/Market8"
+    test -z "$(find "$app" -name NOTICE-MiOSFlasher-MIT.txt -print -quit)"
     test ! -e "$app/PlugIns/TransferWidget.appex"
   fi
-  test -z "$(find "$app" -type f \( -iname '*Market8*.bin' -o -name NOTICE-MiOSFlasher-MIT.txt \) ! -path "$app/Market8/*" -print -quit)"
-  test "$(find "$app/Firmware" -type f ! -name .DS_Store | wc -l)" -eq 35
-  diff -qr -x .DS_Store Resources/Firmware "$app/Firmware"
+  cmp Resources/Firmware/deltas.json "$app/deltas.json"
+  cmp Resources/FirmwareIndex/catalog.json "$app/catalog.json"
+  leak=$(find "$app" \( -iname '*.bin' -o -iname '*.fw' -o -name Firmware -o -name Market8 -o -name '*.xctest' \) -print -quit)
+  if [[ -n "$leak" ]]; then
+    echo "发现误打包的固件或测试资源 $leak" >&2
+    exit 1
+  fi
   name="NinebotDebug-iOS-$version-build$build$suffix-unsigned.ipa"
   [[ ! -e "$out/$name" && ! -L "$out/$name" ]] || { echo "已有 $name，未覆盖" >&2; exit 1; }
   ditto --norsrc "$app" "$dest/Payload/NinebotDebug.app"

@@ -88,6 +88,7 @@ struct CustomFirmware {
     let containerChecked: Bool
     var f2zLighting: F2ZLightingConfig? = nil
     var isV341Theme = false
+    var indexedMarket: FirmwareAsset? = nil
 
     var isF2ZLighting: Bool {
         f2zLighting != nil || sha256 == F2ZLightingGenerator.defaultHash ||
@@ -113,7 +114,7 @@ struct CustomFirmware {
     }
 
     var market8Asset: FirmwareAsset? {
-        FirmwareCatalog.market8Assets.first { $0.sha256 == sha256 }
+        indexedMarket ?? FirmwareCatalog.market8Assets.first { $0.sha256 == sha256 }
     }
 
     var isMMAX2Tft262: Bool {
@@ -511,7 +512,7 @@ enum FirmwareCatalog {
         tftVersion: "2.5.17"
     )
 
-    // 两版都按完整哈希识别外部文件。仅商店版把这两个包放入版本列表和应用资源。
+    // 两版都按完整哈希识别外部文件。只有商店版提供这两个包的下载入口。
     static let mmax2TftMarket8_262 = FirmwareAsset(
         fileName: "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW155_Market8_QEMU.bin",
         sha256: "97571fa70ffdef4886c80ffbcfcc5e2f39fc922f9eed58cab64e0dee733b3b1e",
@@ -937,9 +938,13 @@ enum FirmwareCatalog {
     }
 
     private static func verifiedBIN(_ asset: FirmwareAsset) throws -> Data {
-        guard let data = readBundled(asset.bundledFileName) else {
-            throw BLEError.message("内置固件缺失：\(asset.bundledFileName)")
+        guard let data = FirmwareFiles.read(asset) else {
+            throw BLEError.message("请先在固件列表下载该文件，再连接仪表热点。")
         }
+        return try verifiedBIN(asset, data: data)
+    }
+
+    static func verifiedBIN(_ asset: FirmwareAsset, data: Data) throws -> Data {
         switch asset.storage {
         case .encryptedTFT, .verificationOnly:
             // Wi-Fi 与蓝牙共用同一份原始 BIN。校验后不做解密、重加密或补齐。
@@ -962,36 +967,20 @@ enum FirmwareCatalog {
         }
     }
 
-    static func readBundled(_ fileName: String) -> Data? {
-        if market8Assets.contains(where: { $0.fileName == fileName }) {
-            #if THEME_STORE && !NTM_LOCAL
-            guard let url = Bundle.main.url(forResource: fileName, withExtension: nil, subdirectory: "Market8") else { return nil }
-            return try? Data(contentsOf: url)
-            #else
-            return nil
-            #endif
-        }
-        if let direct = readFile(fileName) { return direct }
-        // 仅清单内的 DIS 可从增量还原。TFT 必须直接读取原始 BIN。
-        guard fileName.hasSuffix(".fw"),
-              let asset = knownDISAssets.first(where: { $0.bundledFileName == fileName }),
-              case .plainDIS = asset.storage else { return nil }
-        return FirmwareDeltas.rebuild(fileName, expectedSize: asset.size - 4, readBase: readFile)
+    static func expectedPlainSize(_ name: String) -> Int? {
+        knownDISAssets.first { $0.bundledFileName == name }.map { $0.size - 4 }
     }
 
-    private static func readFile(_ fileName: String) -> Data? {
-        let base = (fileName as NSString).deletingPathExtension
-        let ext = (fileName as NSString).pathExtension
-        let candidates: [URL?] = [
-            Bundle.main.url(forResource: fileName, withExtension: nil, subdirectory: "Firmware"),
-            Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Firmware"),
-            Bundle.main.url(forResource: fileName, withExtension: nil),
-            Bundle.main.url(forResource: base, withExtension: ext),
-        ]
-        for case let url? in candidates {
-            if let data = try? Data(contentsOf: url), !data.isEmpty { return data }
+    static func readBundled(_ fileName: String) -> Data? {
+        if fileName == F2ZLightingGenerator.baseName {
+            return FirmwareFiles.read(FirmwareAsset(fileName: fileName, sha256: F2ZLightingGenerator.baseHash,
+                                                    storage: .verificationOnly, size: 430_156, label: "", thirdParty: false))
         }
-        return nil
+        #if !THEME_STORE || NTM_LOCAL
+        if market8Assets.contains(where: { $0.fileName == fileName }) { return nil }
+        #endif
+        guard let asset = (knownDISAssets + knownTFTAssets).first(where: { $0.bundledFileName == fileName }) else { return nil }
+        return FirmwareFiles.read(asset)
     }
 
     static func loadExternal(url: URL, isTFT: Bool) throws -> CustomFirmware {
@@ -1007,6 +996,11 @@ enum FirmwareCatalog {
             throw BLEError.message("原始素材不能直接写入，请选择完整的 TFT 固件。")
         }
         var label = try externalFirmwareLabel(sha256: sha256, isTFT: isTFT)
+        let entry = FirmwareIndex.local().entries.first { $0.sha256 == sha256 }
+        if let entry, !entry.isBase {
+            guard entry.isTFT == isTFT else { throw BLEError.message("所选文件与 DIS / TFT 写入目标不符。") }
+            if label == nil { label = entry.label }
+        }
         var isV341Theme = false
         guard sha256 != F2ZLightingGenerator.baseHash, !F2ZLightingGenerator.hasLightingMarker(data) else {
             throw BLEError.message("F2z 灯效底包不能直接写入，请先用灯效生成器生成 DIS 固件。")
@@ -1046,7 +1040,8 @@ enum FirmwareCatalog {
             throw BLEError.message("文件名标记为 F2z 110 Max 灯效包，但内容未通过该版本的校验。")
         }
         return CustomFirmware(name: name, data: data, sha256: sha256, knownLabel: label,
-                              containerChecked: checked, f2zLighting: lighting, isV341Theme: isV341Theme)
+                              containerChecked: checked, f2zLighting: lighting, isV341Theme: isV341Theme,
+                              indexedMarket: entry?.isMarket == true ? entry?.asset : nil)
     }
 
     // 旧版主题包的内容会随壁纸和布局变化。两类底包都有一段不参与配置的固定资源。
