@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15603,
+  "generation": 15604,
   "entries": [
     {
       "version": "601",
@@ -535,15 +535,15 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4086728,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_Market8_QEMU.bin",
+      "size": 4086744,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15604_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 157，智能续航，测试版）",
-      "sha256": "60a789d1853463daa90208f261e0a4c027e562ed88cb7d5cb319a3ff4dd23a95",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15604，起步切换修复，智能续航，测试版）",
+      "sha256": "81b626308328e52b78756969a5ca29cb9367a3dda4d52bdad2914a83e21b59a1",
       "history": false,
-      "revision": "e6e594c6ee0ed5955ebee86a8f0b3324fb6215d1",
+      "revision": "9b2032472c630742fac80514e16e3c8cbf5bf5ff",
       "build": 157
     },
     {
@@ -571,16 +571,16 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4121816,
+      "size": 4121800,
       "thirdParty": true,
-      "sha256": "1642c7105f61942ff214f65a384d7fe5237d770bb048f8a90ab8153c7353c40d",
+      "sha256": "f72651b6acc830cf31785d966dc019de724b17838a20a215bab5065c1b9972d4",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15604_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 157，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15604，起步切换修复，智能续航，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "e6e594c6ee0ed5955ebee86a8f0b3324fb6215d1",
+      "revision": "9b2032472c630742fac80514e16e3c8cbf5bf5ff",
       "build": 157
     },
     {
