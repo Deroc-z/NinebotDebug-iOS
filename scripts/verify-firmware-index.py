@@ -139,7 +139,7 @@ def read_index():
     sources = defaultdict(list)
     pins, roles, identities, targets = {}, {}, set(), set()
     required = {(profile, "disStock") for profile in PROFILES} | {("F2z 110 Max", "lightingBase")}
-    latest = set()
+    latest, versions = set(), set()
     for i, entry in enumerate(entries):
         try:
             source = source_for(entry, deltas)
@@ -150,6 +150,9 @@ def read_index():
             identity = profile, kind, digest
             require(identity not in identities, f"duplicate firmware for {profile}/{kind}")
             identities.add(identity)
+            version = profile, kind, entry["version"]
+            require(version not in versions, f"duplicate build for firmware version {version}")
+            versions.add(version)
             key = profile, FAMILY.get(kind, kind)
             required.add(key)
             if not entry["history"]:

@@ -108,13 +108,28 @@ final class FirmwareIndexTests: XCTestCase {
         let old = try XCTUnwrap(all.first { $0.kind == "mmax2TftReference" })
         XCTAssertEqual(index.latest(for: old)?.kind, "tftStock")
         XCTAssertEqual(index.updateTarget(for: old)?.version, "2.5.17")
-        #if THEME_STORE && !NTM_LOCAL
-        let previous = try XCTUnwrap(market.first { $0.version == "2.5.17" && $0.build == 153 })
-        XCTAssertEqual(index.updateTarget(for: previous)?.version, "2.5.17")
-        XCTAssertEqual(index.updateTarget(for: previous)?.build, market.filter { $0.version == "2.5.17" }.compactMap(\.build).max())
-        #endif
         let lights = try XCTUnwrap(all.first { $0.kind == "lightingFirmwareV12" })
         XCTAssertEqual(index.latest(for: lights)?.kind, "lightingFirmwareV14")
+    }
+
+    func testCatalogRefreshDropsSupersededBuildsWithoutSwitchingBranches() throws {
+        let index = try seed()
+        let versions = Set(index.entries.map { [$0.profile, $0.kind, $0.version] })
+        XCTAssertEqual(versions.count, index.entries.count)
+        let reference = try XCTUnwrap(index.entries.first { $0.isMarket && $0.version == "2.5.17" })
+        XCTAssertTrue(reference.history)
+        let previous = try editing(reference, [
+            "build": try XCTUnwrap(reference.build) - 1, "sha256": String(repeating: "c", count: 64)
+        ])
+        let old = FirmwareIndex(schema: index.schema, generation: index.generation - 1,
+                                entries: index.entries + [previous])
+        let refreshed = try FirmwareIndex.decode(JSONEncoder().encode(index), current: old)
+        XCTAssertFalse(refreshed.entries.contains(previous))
+        #if THEME_STORE && !NTM_LOCAL
+        XCTAssertEqual(refreshed.updateTarget(for: previous), reference)
+        #else
+        XCTAssertNil(refreshed.updateTarget(for: previous))
+        #endif
     }
 
     func testValidDeltaSourceStillRequiresFinalPlaintextAndBINHashes() throws {
