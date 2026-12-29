@@ -343,7 +343,9 @@ final class FirmwareSelectionTests: XCTestCase {
 
     @MainActor
     func testMarket8ImportedHashRequiresAuthenticated1RDAAndMatchingProfile() async {
-        for asset in FirmwareCatalog.market8Assets {
+        let indexed = FirmwareIndex.local().entries.filter(\.isMarket).map(\.asset)
+        XCTAssertEqual(indexed.count, 2)
+        for asset in FirmwareCatalog.market8Assets + indexed {
             let file = CustomFirmware(name: "renamed.bin", data: Data(), sha256: asset.sha256,
                                       knownLabel: asset.label, containerChecked: true)
             for blocked in [vehicle("1RDA", authenticated: false), vehicle("1RDF"), vehicle("0WDA"), vehicle("ZZZZ")] {
@@ -365,24 +367,26 @@ final class FirmwareSelectionTests: XCTestCase {
     @MainActor
     func testMarket8ShopChecksBundledAndRenamedBeforeUpgrade() async throws {
         for kind: WriteKind in [.mmax2TftMarket8_257, .mmax2TftMarket8_262] {
-            let asset = try XCTUnwrap(kind.bundledAsset(for: .mmax2))
-            let file = try FirmwareCatalog.loadExternal(data: FirmwareCatalog.load(asset), name: "renamed.bin", isTFT: true)
+            let entry = try XCTUnwrap(FirmwareIndex.local().entries(for: .mmax2).first { $0.writeKind == kind })
+            let file = try FirmwareCatalog.loadExternal(data: FirmwareCatalog.load(entry.asset), name: "renamed.bin", isTFT: true)
+            XCTAssertEqual(file.market8Asset?.sha256, entry.sha256)
             for blocked in [vehicle("1RDA", authenticated: false), vehicle("1RDF"), vehicle("ZZZZ")] {
                 blocked.selectFirmwareProfile(.mmax2)
                 XCTAssertNotNil(blocked.writeRestriction(kind))
             }
             let eligible = vehicle("1RDA")
             for state in ["校验中…", "SHA-256 校验失败"] {
-                eligible.checks[asset.fileName] = state
-                XCTAssertNotNil(eligible.writeRestriction(kind))
+                eligible.checks[entry.sha256] = state
+                XCTAssertNotNil(eligible.writeRestriction(kind, entry: entry))
                 XCTAssertNil(eligible.writeRestriction(.tftStock))
             }
             for action in [kind, .customTFT] {
                 let model = vehicle("1RDA")
                 model.customTFT = file
-                model.checks[asset.fileName] = "OK"
-                XCTAssertNil(model.writeRestriction(action))
-                model.requestWrite(action, transport: .wifi)
+                model.checks[entry.sha256] = "OK"
+                let selected = action == kind ? entry : nil
+                XCTAssertNil(model.writeRestriction(action, entry: selected))
+                model.requestWrite(action, transport: .wifi, entry: selected)
                 let prompt = try await waitForHotspotPrompt(model)
                 let reference = kind == .mmax2TftMarket8_257
                 for warning in ["八槽", "QEMU", "1RDA", "Wi-Fi", reference ? "2.5.17" : "2.6.2"] {

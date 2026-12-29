@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15601,
+  "generation": 15602,
   "entries": [
     {
       "version": "601",
@@ -535,16 +535,16 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4081808,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW155_Market8_QEMU.bin",
+      "size": 4082120,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW156_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 155，测试版）",
-      "sha256": "97571fa70ffdef4886c80ffbcfcc5e2f39fc922f9eed58cab64e0dee733b3b1e",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 156，修复锋速 APEX 行程显示，测试版）",
+      "sha256": "fabb6dc7835b3795e45c4a3041eb02ff2c8c76feabdc313e1d56c2bdf5b0674f",
       "history": false,
-      "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853",
-      "build": 155
+      "revision": "8dbf4f2374d63d8b5e1e3cbdfc29c9e058c75b15",
+      "build": 156
     },
     {
       "profile": "Mmax2 110P",
@@ -571,17 +571,17 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4115888,
+      "size": 4116344,
       "thirdParty": true,
-      "sha256": "0459c7b8c897e0db94acf1f4d37dda149ac31c575a00bc45f8220ae8611bf5e1",
+      "sha256": "ae497841dd9a4a4fff85d567294c6d610bc3a507dafbad75327fcdd2a7bbcf24",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW155_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW156_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 155，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（Build 156，修复锋速 APEX 行程显示，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853",
-      "build": 155
+      "revision": "8dbf4f2374d63d8b5e1e3cbdfc29c9e058c75b15",
+      "build": 156
     },
     {
       "plainSHA256": "2bfe3a328c14d395d2e60f06c2b1bcee48c4d9224c8bf41ffd6c63b1575a08ec",

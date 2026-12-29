@@ -42,13 +42,18 @@ final class FirmwareIndexTests: XCTestCase {
             ["version": ""], ["version": "1..3"], ["version": "5."], ["label": "  "],
             ["profile": "unknown"], ["profile": FirmwareProfile.f2z110.rawValue], ["kind": "customTFT"],
             ["kind": "disStock"], ["version": "2.5.17"], ["sha256": F2ZLightingGenerator.baseHash],
-            ["sha256": market.sha256, "size": market.size],
+            ["sha256": FirmwareCatalog.mmax2TftMarket8_262.sha256, "size": FirmwareCatalog.mmax2TftMarket8_262.size],
             ["sha256": "118da1b5c89878569c3b4229da0189fb0aa76cfa2024732cd48f87e06ab3772b"]
         ]
         for fields in bad {
             let item = try editing(stock, fields)
             XCTAssertThrowsError(try item.validate(), "\(fields)")
         }
+        // A newly published digest is pinned by the current index, even on older clients.
+        let reassigned = try editing(stock, ["sha256": market.sha256, "size": market.size])
+        var rows = index.entries
+        rows[try XCTUnwrap(rows.firstIndex(of: stock))] = reassigned
+        XCTAssertThrowsError(try FirmwareIndex.decode(encode(rows, generation: index.generation + 1), current: index))
         XCTAssertThrowsError(try editing(market, ["thirdParty": false]).validate())
         XCTAssertThrowsError(try editing(market, ["profile": FirmwareProfile.f2z110.rawValue]).validate())
         XCTAssertThrowsError(try editing(base, ["history": true]).validate())
@@ -188,6 +193,16 @@ final class FirmwareIndexTests: XCTestCase {
             XCTAssertThrowsError(try item.payload(from: bytes), item.file)
         }
         XCTAssertTrue(tested.contains(F2ZLightingGenerator.baseHash))
+        #if THEME_STORE && !NTM_LOCAL
+        // The active catalog can replace the seed BIN without dropping its import checks.
+        for seed in [FirmwareCatalog.mmax2TftMarket8_257, FirmwareCatalog.mmax2TftMarket8_262] {
+            let active = try XCTUnwrap(index.entries.first { $0.isMarket && $0.version == seed.tftVersion })
+            XCTAssertTrue(tested.contains(active.sha256))
+            let cached = try FirmwareCatalog.load(seed)
+            XCTAssertEqual(sha256Hex(cached), seed.sha256)
+            tested.insert(seed.sha256)
+        }
+        #endif
         XCTAssertTrue(FirmwareIndex.knownHashes.isSubset(of: tested))
         XCTAssertEqual(deltas.count, 18)
     }

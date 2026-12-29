@@ -948,6 +948,25 @@ extension TftWiFiOtaTransferTests {
         XCTAssertEqual(receiver.received, data)
     }
 
+    func testActiveMarket8DownloadsTransferVerbatim() async throws {
+        let entries = FirmwareIndex.local().entries(for: .mmax2).filter(\.isMarket)
+        XCTAssertEqual(entries.count, 2)
+        for entry in entries {
+            let original = try XCTUnwrap(FirmwareFiles.fixture(entry.file))
+            let firmware = try FirmwareCatalog.load(entry.asset)
+            let receiver = OriginalBINReceiver(original)
+            do {
+                try await TftWiFiOTAClient.transfer(firmware: firmware, connection: receiver)
+                XCTFail("传输应止于校验请求")
+            } catch OriginalBINReceiver.End.atVerify {}
+            let size = TftWiFiOta.packetSize
+            XCTAssertEqual(receiver.writes, (entry.size + size - 1) / size)
+            XCTAssertEqual(receiver.tail, (entry.size - 1) % size + 1)
+            XCTAssertEqual(receiver.received, original)
+            XCTAssertEqual(sha256Hex(receiver.received), entry.sha256)
+        }
+    }
+
     func testMarket8TFTsSendAllOriginalBytesWithPartialFinalPackets() async throws {
         try await checkMMAX2BIN(.mmax2TftMarket8_257, asset: FirmwareCatalog.mmax2TftMarket8_257,
                                 writes: 32_156, tail: 48)
