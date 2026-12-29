@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15606,
+  "generation": 15607,
   "entries": [
     {
       "version": "601",
@@ -535,15 +535,15 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4095560,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15606_Market8_QEMU.bin",
+      "size": 4096288,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15607_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15606，长路径与图层绘制优化，主题设置页，智能续航，测试版）",
-      "sha256": "64519a704b02dce84c2f07c9a283dc2e5d666f10205d6d9aa93df10f26f7fe23",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15607，切换前释放旧主题，设置焦点与真彩恢复优化，主题设置页，智能续航，测试版）",
+      "sha256": "b1f6eca5401920a6e21105f5de3b524223f791e2ec2d2df79f186bc733608b3c",
       "history": false,
-      "revision": "47f0812a4eb9a4c87d6061af33eface09fedcba8",
+      "revision": "c47928f1b2341c25e4e326b9138382f52b731e39",
       "build": 157
     },
     {
@@ -571,16 +571,16 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4131960,
+      "size": 4132200,
       "thirdParty": true,
-      "sha256": "0d1100438274c554f109715cf59a5ab9edfd55079c3834cef48e466477c06f16",
+      "sha256": "6944ed95afab5ce939f12795b7128376a17ec87f9d4878da0b269b5ea3faa2ac",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15606_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15607_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15606，长路径与图层绘制优化，主题设置页，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15607，切换前释放旧主题，设置焦点与真彩恢复优化，主题设置页，智能续航，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "47f0812a4eb9a4c87d6061af33eface09fedcba8",
+      "revision": "c47928f1b2341c25e4e326b9138382f52b731e39",
       "build": 157
     },
     {
