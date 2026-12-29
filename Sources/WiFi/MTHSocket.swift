@@ -271,9 +271,9 @@ final class MTHSocket: MTHWindowChannel {
             }
         }
 
-        // COMMIT, SELECT, DELETE and FS_STAT slot 1 can change flash. A lost
+        // COMMIT, SELECT, DELETE, RANGE_SET and FS_STAT slot 1 can change flash. A lost
         // reply must be reconciled by reading the result, never by replay.
-        if [UInt8(18), 32, 33].contains(packet[5]) || (packet[5] == 48 && packet[6] == 1) {
+        if [UInt8(18), 32, 33, 65].contains(packet[5]) || (packet[5] == 48 && packet[6] == 1) {
             try write(packet, until: deadline)
             return try reply(to: packet, until: deadline)
         }

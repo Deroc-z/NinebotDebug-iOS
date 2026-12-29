@@ -11,7 +11,9 @@ struct ThemeUploadView: View {
     @State private var sending: Task<Void, Never>?
     @State private var percent: Int?
     @State private var recovery: ThemeHotspotRecovery?
-    @State private var pending: ThemeAction?
+    @State private var pending: ThemeReceiverAction?
+    @State private var rangeSnapshot: SmartRangeSnapshot?
+    @State private var checkingRange = false
     @State private var catalog: MTHCatalog?
     @State private var activate = false
     @State private var staged = false
@@ -78,11 +80,20 @@ struct ThemeUploadView: View {
                             Text(percent == 100 ? "已核对主题槽位" : "传输进度  \(percent)%")
                         }
                     }
-                    if !info.isEmpty { Text(info).font(.footnote) }
+                    if checkingRange {
+                        ProgressView { Text(info).font(.footnote) }
+                    } else if !info.isEmpty {
+                        Text(info).font(.footnote)
+                    }
                     if sending != nil {
                         Button("取消操作", role: .cancel) { sending?.cancel() }
                     }
                 }
+            }
+
+            ThemeSmartRangeSection(snapshot: rangeSnapshot, enabled: enabled, selfTestOK: model.selfTestOK == true,
+                                   protection: model.batteryProtection) { change in
+                startReceiver(.range(change))
             }
 
             Section {
@@ -156,10 +167,10 @@ struct ThemeUploadView: View {
             guard let (session, manual) = manualRetry, session == model.vehicleSession,
                   let action = pending else {
                 model.awaitingThemeRetry = false
-                if pending != nil { info = "已取消连接，未发送主题或槽位操作。" }
+                if pending != nil { info = "已取消连接，未向仪表发送请求。" }
                 return
             }
-            start(action, manual: manual)
+            startReceiver(action, manual: manual)
         }) { request in
             TftManualHotspotView(hotspot: request.hotspot,
                                  failureMessage: request.localizedDescription,
@@ -314,12 +325,17 @@ struct ThemeUploadView: View {
         activate = false
         staged = false
         clearingRecord = false
+        rangeSnapshot = nil
         catalog = nil
         percent = nil
         info = ""
     }
 
-    @MainActor private func start(_ action: ThemeAction, manual: ManualTftHotspot? = nil) {
+    @MainActor private func start(_ action: ThemeAction) {
+        startReceiver(.theme(action))
+    }
+
+    @MainActor private func startReceiver(_ request: ThemeReceiverAction, manual: ManualTftHotspot? = nil) {
         guard enabled, let session = model.vehicleSession else {
             if manual != nil {
                 model.awaitingThemeRetry = false
@@ -329,12 +345,14 @@ struct ThemeUploadView: View {
         }
         let token = UUID()
         jobID = token
+        checkingRange = request.isRange
+        if checkingRange { rangeSnapshot = nil }
         info = "正在连接仪表热点…"
         sending = Task { @MainActor in
-            defer { sending = nil; percent = nil; reloadCheckpoint() }
+            defer { sending = nil; checkingRange = false; percent = nil; reloadCheckpoint() }
             if manual != nil { model.awaitingThemeRetry = false }
             do {
-                let result = try await model.runThemeAction(action, session: session, manual: manual,
+                let response = try await model.runReceiverAction(request, session: session, manual: manual,
                     reconnect: { n, limit in
                         guard jobID == token, sending != nil, model.vehicleSession == session else { return }
                         info = n == 0 ? "已核对断点，正在续传…" : "正在重连仪表 \(n)/\(limit)，请保持接收页打开。"
@@ -342,6 +360,9 @@ struct ThemeUploadView: View {
                         guard jobID == token, sending != nil, model.vehicleSession == session else { return }
                         info = stage.description
                         if stage != .prepare { percent = 99 }
+                    }, rangeStage: { stage in
+                        guard jobID == token, sending != nil, model.vehicleSession == session else { return }
+                        info = stage
                     }) { pct in
                     guard jobID == token, sending != nil, model.vehicleSession == session else { return }
                     if percent != pct {
@@ -351,6 +372,12 @@ struct ThemeUploadView: View {
                 }
                 try Task.checkCancellation()
                 guard model.vehicleSession == session else { return }
+                if case .range(let snapshot) = response {
+                    rangeSnapshot = snapshot
+                    info = request.label + "已完成。"
+                    return
+                }
+                guard case .theme(let result) = response, case .theme(let action) = request else { return }
                 catalog = result
                 let current = result.active == 255 ? "内置主题" : "槽位 \(result.active + 1)"
                 let journal = ThemeUploadJournal(session: session)
@@ -373,10 +400,10 @@ struct ThemeUploadView: View {
             } catch is CancellationError {
                 guard model.vehicleSession == session else { return }
                 if Task.isCancelled {
-                    catalog = nil
+                    if !request.isRange { catalog = nil }
                     info = "已取消。请在仪表上核对当前状态。"
                 } else {
-                    info = "已取消，未发送主题或槽位操作。"
+                    info = "已取消，未向仪表发送请求。"
                 }
             } catch let saved as MTHSavedInactive {
                 guard !Task.isCancelled, model.vehicleSession == session else { return }
@@ -386,11 +413,11 @@ struct ThemeUploadView: View {
                 guard !Task.isCancelled, model.vehicleSession == session else { return }
                 info = "请手动连接并核对仪表热点。"
                 model.awaitingThemeRetry = true
-                pending = action
+                pending = request
                 recovery = retry
             } catch {
                 guard model.vehicleSession == session else { return }
-                catalog = nil
+                if !request.isRange { catalog = nil }
                 info = Task.isCancelled ? "已取消。请在仪表上核对当前状态。" : error.localizedDescription
             }
         }

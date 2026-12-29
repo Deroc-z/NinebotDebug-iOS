@@ -52,7 +52,7 @@ struct FlashTabView: View {
                     NavigationLink {
                         ThemeUploadView(model: model, file: $selectedTheme)
                     } label: {
-                        writeLabel("主题市场与上传", selectedTheme?.name ?? "浏览与预览主题、导入 .ntm 或管理仪表空间",
+                        writeLabel("主题市场与上传", selectedTheme?.name ?? "主题预览与导入、智能续航、仪表存储",
                                    symbol: "paintpalette.fill", tint: .purple)
                     }
                     .accessibilityIdentifier("themeUploadEntry")

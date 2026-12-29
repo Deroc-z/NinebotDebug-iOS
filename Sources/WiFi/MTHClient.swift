@@ -49,6 +49,7 @@ final class MTHClient {
     private enum Operation: UInt8 {
         case hello = 1, list = 2, begin = 16, data = 17, commit = 18, select = 32, delete = 33
         case fsStat = 48, fsList = 49
+        case rangeGet = 64, rangeSet = 65
     }
 
     private enum Failure: LocalizedError {
@@ -117,6 +118,7 @@ final class MTHClient {
             return (issue?.reason ?? "已传完数据，但仪表未确认保存。校验内存不足或文件读写失败都有可能。") + "请先刷新槽位，避免重复上传。"
         case .select, .delete:
             return (issue?.reason ?? (op == .select ? "主题切换未获确认。" : "删除未获确认。")) + "请先刷新槽位，核对结果。"
+        case .rangeGet, .rangeSet: return "仪表未能完成智能续航请求，请重新读取状态。"
         case .fsStat, .fsList: return issue?.reason ?? "仪表无法完成存储操作，请先重新读取存储信息。"
         case .hello, .data: return issue?.reason ?? "仪表未能完成主题请求，请核对接收状态。"
         }
@@ -198,7 +200,7 @@ final class MTHClient {
         let timeout: TimeInterval
         switch op {
         case .hello: timeout = 1.2
-        case .commit, .select, .delete: timeout = 14
+        case .commit, .select, .delete, .rangeSet: timeout = 14
         case .fsStat where slot == 1: timeout = 14
         default: timeout = channel.transport == .udp ? 3.75 : 3
         }
@@ -338,6 +340,63 @@ final class MTHClient {
         defer { finishSession() }
         try connect()
         return try readCatalog()
+    }
+
+    /// RANGE_SET is never retried. Require a fresh GET before the write and
+    /// confirm the returned configuration with an independent read afterwards.
+    func smartRange(session: VehicleSession, change: SmartRangeChange? = nil) throws -> SmartRangeSnapshot {
+        if let change {
+            guard change.valid, change.previous.session == session, verifyNetwork != nil else {
+                throw Failure.invalid("智能续航设置无效或车辆已变化，请重新读取。")
+            }
+        }
+        defer { finishSession() }
+        try connect()
+        guard market2 else { throw Failure.invalid("请使用支持智能续航 v2 的 MKT2 仪表固件。") }
+
+        func read() throws -> SmartRangeStatus {
+            do {
+                let reply = try call(.rangeGet)
+                guard reply.length == 32, let status = SmartRangeStatus(payload: reply.body) else {
+                    throw Failure.invalid("智能续航状态格式异常，请核对仪表固件版本。")
+                }
+                return status
+            } catch Failure.refused(let code) where code != 2 {
+                throw Failure.invalid("仪表拒绝读取智能续航（状态 \(code)），请确认固件支持智能续航 v2。")
+            }
+        }
+
+        onStage("正在读取智能续航状态…")
+        var status = try read()
+        if let change {
+            let previous = change.previous
+            guard previous.capability == helloCapability, previous.limit == limit,
+                  previous.status.capacityDah == status.capacityDah, previous.status.seq == status.seq else {
+                throw Failure.invalid("仪表或学习记录已变化，未保存。请重新读取后确认。")
+            }
+            try revalidate()
+            onStage("正在保存智能续航设置…")
+            var acknowledged = false
+            do {
+                let reply = try call(.rangeSet, slot: change.reset ? 1 : 0, offset: change.capacityDah)
+                guard reply.length == 32, let ack = SmartRangeStatus(payload: reply.body),
+                      ack.capacityDah == change.capacityDah,
+                      !change.reset || ack.learnedMaturityDkm == 0 else { throw Failure.uncertain }
+                acknowledged = true
+                onStage("正在回读智能续航设置…")
+                try revalidate()
+                status = try read()
+                guard status.capacityDah == ack.capacityDah, status.seq == ack.seq,
+                      !change.reset || status.learnedMaturityDkm == 0 else { throw Failure.uncertain }
+            } catch is CancellationError { throw CancellationError() }
+            catch Failure.refused(2) where !acknowledged { throw Failure.refused(2) }
+            catch Failure.refused(let code) where !acknowledged {
+                throw Failure.invalid("仪表拒绝智能续航设置（状态 \(code)），请重新读取。")
+            } catch {
+                throw Failure.invalid("智能续航保存结果未核实，未重复写入。请重新读取后核对。")
+            }
+        }
+        return SmartRangeSnapshot(status: status, session: session, capability: helloCapability, limit: limit)
     }
 
     /// Older eight-slot receivers may reject or ignore the optional FS operations.

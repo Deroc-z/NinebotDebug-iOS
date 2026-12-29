@@ -86,3 +86,32 @@ extension NTMFile {
         return alternative
     }
 }
+
+/// The two services share a hotspot and the MTH1 transport. Range operations
+/// never require a theme directory read or change a slot.
+enum ThemeReceiverAction: Sendable {
+    case theme(ThemeAction)
+    case range(SmartRangeChange?)
+
+    var label: String {
+        switch self {
+        case .theme(let action): return action.label
+        case .range(let change): return change?.label ?? "读取智能续航"
+        }
+    }
+
+    var logLabel: String {
+        if case .theme(let action) = self { return action.logLabel }
+        return label
+    }
+
+    var isRange: Bool {
+        if case .range = self { return true }
+        return false
+    }
+}
+
+enum ThemeReceiverResult: Sendable {
+    case theme(MTHCatalog)
+    case range(SmartRangeSnapshot)
+}

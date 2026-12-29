@@ -103,7 +103,7 @@ final class MTHSocketTests: XCTestCase {
     func testUDPFlashOperationsAreNeverReplayedAfterLostReply() async throws {
         let header = request
         try await withThrowingTaskGroup(of: Void.self) { group in
-            for op: UInt8 in [18, 32, 33, 48] {
+            for op: UInt8 in [18, 32, 33, 48, 65] {
                 group.addTask {
                     let server = try LocalPeer(.udp)
                     let socket = try MTHSocket(loopbackPort: server.port, transport: .udp)
