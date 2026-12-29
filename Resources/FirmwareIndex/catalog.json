@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15607,
+  "generation": 15608,
   "entries": [
     {
       "version": "601",
@@ -535,15 +535,15 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4096288,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15607_Market8_QEMU.bin",
+      "size": 4096400,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15608_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15607，切换前释放旧主题，设置焦点与真彩恢复优化，主题设置页，智能续航，测试版）",
-      "sha256": "b1f6eca5401920a6e21105f5de3b524223f791e2ec2d2df79f186bc733608b3c",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15608，先释放再加载，内存不足时回到内置主表，主题设置页，智能续航，测试版）",
+      "sha256": "8c044b20f7b67d8c78ebda8a7f759019eb39c6c41ac4a1f54bb977cc1135a92f",
       "history": false,
-      "revision": "c47928f1b2341c25e4e326b9138382f52b731e39",
+      "revision": "92ee263ecf4feb92928f6c80ee6724fea6634854",
       "build": 157
     },
     {
@@ -571,16 +571,16 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4132200,
+      "size": 4132248,
       "thirdParty": true,
-      "sha256": "6944ed95afab5ce939f12795b7128376a17ec87f9d4878da0b269b5ea3faa2ac",
+      "sha256": "0154f2fed01baae8a15da2a3b3cb045546c0e58c3fe358dfe105329630a4703f",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15607_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15608_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15607，切换前释放旧主题，设置焦点与真彩恢复优化，主题设置页，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15608，先释放再加载，内存不足时回到内置主表，主题设置页，智能续航，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "c47928f1b2341c25e4e326b9138382f52b731e39",
+      "revision": "92ee263ecf4feb92928f6c80ee6724fea6634854",
       "build": 157
     },
     {
