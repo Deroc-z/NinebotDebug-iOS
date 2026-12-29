@@ -137,6 +137,39 @@ final class FirmwareIndexTests: XCTestCase {
         #endif
     }
 
+    func testMarket8UpdatesBothBranchesWithoutBundlingImages() throws {
+        let current = try seed()
+        let market = current.entries.filter(\.isMarket)
+        XCTAssertEqual(market.count, 2)
+        XCTAssertEqual(Set(market.map(\.version)), Set(["2.5.17", "2.6.2"]))
+        let revised = try current.entries.map { entry -> FirmwareEntry in
+            guard entry.isMarket else { return entry }
+            XCTAssertEqual(entry.history, entry.version == "2.5.17")
+            XCTAssertEqual(entry.path, "Resources/Market8/" + entry.file)
+            XCTAssertEqual(entry.source.sha256, entry.sha256)
+            XCTAssertNil(Bundle.main.url(forResource: entry.file, withExtension: nil))
+            XCTAssertNil(Bundle.main.url(forResource: entry.file, withExtension: nil, subdirectory: "Market8"))
+            let build = try XCTUnwrap(entry.build) + 1
+            let file = "MMAX2_110P_TFT_v\(entry.version)_RAW\(build)_Market8.bin"
+            return try editing(entry, ["file": file, "build": build, "sha256": sha256Hex(Data(file.utf8)),
+                                       "revision": String(repeating: "a", count: 40)])
+        }
+        let refreshed = try FirmwareIndex.decode(encode(revised, generation: current.generation + 1), current: current)
+        for old in market {
+            XCTAssertFalse(refreshed.entries.contains(old))
+            #if THEME_STORE && !NTM_LOCAL
+            let next = try XCTUnwrap(refreshed.updateTarget(for: old))
+            XCTAssertEqual(next.kind, old.kind)
+            XCTAssertEqual(next.version, old.version)
+            XCTAssertEqual(next.history, old.history)
+            XCTAssertNotEqual(next.sha256, old.sha256)
+            XCTAssertEqual(next, revised.first { $0.kind == old.kind })
+            #else
+            XCTAssertNil(refreshed.updateTarget(for: old))
+            #endif
+        }
+    }
+
     func testValidDeltaSourceStillRequiresFinalPlaintextAndBINHashes() throws {
         let item = try XCTUnwrap(seed().entries.first { $0.deltaBase != nil })
         let url = try XCTUnwrap(Bundle(for: FirmwareIndexTests.self).url(forResource: item.source.file,
@@ -200,6 +233,8 @@ final class FirmwareIndexTests: XCTestCase {
             XCTAssertTrue(tested.contains(active.sha256))
             let cached = try FirmwareCatalog.load(seed)
             XCTAssertEqual(sha256Hex(cached), seed.sha256)
+            XCTAssertNotEqual(active.sha256, seed.sha256)
+            XCTAssertThrowsError(try active.payload(from: cached), active.file)
             tested.insert(seed.sha256)
         }
         #endif
