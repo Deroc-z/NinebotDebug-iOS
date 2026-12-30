@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15610,
+  "generation": 15611,
   "entries": [
     {
       "version": "601",
@@ -535,15 +535,15 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4113656,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15610_Market8_QEMU.bin",
+      "size": 4116040,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15611_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15610，独立主表和充电页，低内存备用显示，实车未验证，主题设置页，智能续航，测试版）",
-      "sha256": "2f5b2c6970f92993f5b6d354c3c01f0c9fbee4ae2324cf29632775f4ca696ead",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15611，支持芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，测试版）",
+      "sha256": "a767fa5134801a03aa0a371a54a4eb4c396aa823569756e7dc72c1797e5cd7eb",
       "history": false,
-      "revision": "7c02282bc76d7066497451bde49e101b913505ab",
+      "revision": "a680ef82b18e1200982f9e607acfbc3f57f28dae",
       "build": 157
     },
     {
@@ -571,16 +571,16 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4148624,
+      "size": 4150040,
       "thirdParty": true,
-      "sha256": "74012c0376c995d037b62f149d3c7291b258be05b1e3f63bdb9ad95aad4fed8e",
+      "sha256": "19d2491bf3f3f05c1e733bf3a7362ca858d7ae77c53dd3ddc1ea22fba354736d",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15610_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15611_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15610，独立主表和充电页，低内存备用显示，实车未验证，主题设置页，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15611，支持芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "7c02282bc76d7066497451bde49e101b913505ab",
+      "revision": "a680ef82b18e1200982f9e607acfbc3f57f28dae",
       "build": 157
     },
     {
