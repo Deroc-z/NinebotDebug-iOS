@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15611,
+  "generation": 15612,
   "entries": [
     {
       "version": "601",
@@ -73,21 +73,16 @@
     },
     {
       "kind": "lightingFirmwareV14",
-      "file": "DIS_v601_v4_Lighting_BLE_v14_Settings_TFT_R4_blueEncrypt.bin",
-      "size": 392968,
+      "file": "DIS_v601_v14_TFT_R5_gear_bridge_blueEncrypt.bin",
+      "size": 393224,
       "thirdParty": false,
       "profile": "MZMIX2024",
-      "label": "DIS 菜单配套固件 v14 TFT R4（DIS v601）",
+      "label": "DIS v14 TFT R5 档位联动版（DIS v601）",
       "version": "601",
-      "plainSHA256": "4a15bcbc9deaf585941c1e9549d778d81f8f53532e4b2418e7539b7cd3e01fce",
-      "sha256": "77c36de59ecd2dcea6e660bf70fddbd4611982922536879fa5ba96feeff4fd5c",
+      "plainSHA256": "874328cd574cbef992244e2d1a88d8ef363812add7b1b22e0dac4c73216a0646",
+      "sha256": "d1d5a17734b53d4a38e77e3d46d79dac049e7cc15a127676b6bbc0bbe0b7725a",
       "history": false,
-      "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853",
-      "deltaBase": {
-        "file": "DIS_WMDLB25FKA0960_v601_blueEncrypt.fw",
-        "size": 385020,
-        "sha256": "d33ab53e4343065c5214abf21a8ba7319beacf0eb8dba7a7cc732280bf66ffdd"
-      }
+      "revision": "74300fe3a38fbd88f51a87c1855c903fcebce3bf"
     },
     {
       "sha256": "58ff2b11bd4efca6be15529f1f828cbf10e952f47a1343f65156444c5ab32dbb",
@@ -130,15 +125,15 @@
     },
     {
       "profile": "MZMIX2024",
-      "label": "TFT v341 实用版 v19.4（配套 DIS v14 TFT R4）",
+      "label": "TFT v20.2 档位联动版（TFT v341，配套 DIS v14 TFT R5）",
       "thirdParty": false,
       "kind": "mzMixPowerPanel",
-      "size": 1812784,
-      "sha256": "3fe2124b494fe8e9a001c9b6fc512995f04c1e97057f73c4704e0db46cd1bed0",
-      "file": "TFT_Z019CYX25E8C8297_v341_practical_v19_4_blueEncrypt.bin",
+      "size": 1841544,
+      "sha256": "e3f5cb65efc22223859f8566849176151cc1e02caa570a92d02c31d95482faa2",
+      "file": "TFT_Z019CYX25E8C8297_v341_practical_v20_2_gear_bridge_blueEncrypt.bin",
       "version": "341",
       "history": false,
-      "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
+      "revision": "74300fe3a38fbd88f51a87c1855c903fcebce3bf"
     },
     {
       "sha256": "f533358101a5267ece968f1ad98ca692d1dcfdbcbb4fed964178d04970eaba73",
@@ -535,16 +530,16 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4116040,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW157_G15611_Market8_QEMU.bin",
+      "size": 4116560,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW159_G15612_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15611，支持芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，测试版）",
-      "sha256": "a767fa5134801a03aa0a371a54a4eb4c396aa823569756e7dc72c1797e5cd7eb",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15612，支持瓷序机械车速和芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，测试版）",
+      "sha256": "0f85908a9779c7a5cddfc2e39fb321f5fed6dacb3f31d881f10e0492a16339a4",
       "history": false,
-      "revision": "a680ef82b18e1200982f9e607acfbc3f57f28dae",
-      "build": 157
+      "revision": "29ccef5f24749f64afd860a8c7a4f0bf6130d4e7",
+      "build": 159
     },
     {
       "profile": "Mmax2 110P",
@@ -571,17 +566,17 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4150040,
+      "size": 4150392,
       "thirdParty": true,
-      "sha256": "19d2491bf3f3f05c1e733bf3a7362ca858d7ae77c53dd3ddc1ea22fba354736d",
+      "sha256": "55b25dca53bd1e078868298473ca97f5fee3c46448ec03fd727e84337d06a026",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW157_G15611_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW159_G15612_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15611，支持芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15612，支持瓷序机械车速和芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "a680ef82b18e1200982f9e607acfbc3f57f28dae",
-      "build": 157
+      "revision": "29ccef5f24749f64afd860a8c7a4f0bf6130d4e7",
+      "build": 159
     },
     {
       "plainSHA256": "2bfe3a328c14d395d2e60f06c2b1bcee48c4d9224c8bf41ffd6c63b1575a08ec",
