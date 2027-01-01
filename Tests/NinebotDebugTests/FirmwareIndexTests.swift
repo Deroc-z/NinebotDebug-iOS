@@ -18,6 +18,24 @@ final class FirmwareIndexTests: XCTestCase {
         try JSONEncoder().encode(FirmwareIndex(schema: schema, generation: generation, entries: entries))
     }
 
+    func testGearBridgeUsesFullSourcesAtUnchangedBoardVersions() throws {
+        let rows = try seed().entries.filter { $0.profile == "MZMIX2024" }
+        for (kind, version, expected) in [
+            ("lightingFirmwareV14", "601", FirmwareCatalog.lightingFirmwareV14),
+            ("mzMixPowerPanel", "341", FirmwareCatalog.mzMixPowerPanel)
+        ] {
+            let matches = rows.filter { $0.kind == kind && $0.version == version }
+            XCTAssertEqual(matches.count, 1)
+            let item = try XCTUnwrap(matches.first)
+            XCTAssertFalse(item.history)
+            XCTAssertNil(item.deltaBase)
+            XCTAssertEqual(item.file, expected.fileName)
+            XCTAssertEqual(item.sha256, expected.sha256)
+            XCTAssertEqual(item.source.file, expected.bundledFileName)
+            XCTAssertEqual(item.source.size, expected.size - (item.isTFT ? 0 : 4))
+        }
+    }
+
     func testRejectsMalformedAndIncompleteCatalogs() throws {
         let entries = try seed().entries
         XCTAssertThrowsError(try FirmwareIndex.decode(Data("{}".utf8)))
@@ -239,6 +257,6 @@ final class FirmwareIndexTests: XCTestCase {
         }
         #endif
         XCTAssertTrue(FirmwareIndex.knownHashes.isSubset(of: tested))
-        XCTAssertEqual(deltas.count, 18)
+        XCTAssertEqual(deltas.count, 17)
     }
 }

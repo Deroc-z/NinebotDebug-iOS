@@ -535,6 +535,15 @@ struct FlashTabView: View {
 
     @ViewBuilder
     private var disRows: some View {
+        Picker("DIS 分包", selection: $model.fastDISRequested) {
+            Text("128 B · 标准").tag(false)
+            Text("224 B · 实验").tag(true)
+        }
+        .disabled(!model.isOperationIdle || readingFirmware != nil || model.disStandardOnly)
+        if model.disStandardOnly || model.fastDISRequested {
+            Text("F90M 固定使用 128 B。连接不支持 224 B 时将自动使用 128 B。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         FirmwareDownloadRows(model: model, isTFT: false, importing: readingFirmware != nil)
             .id(model.profile)
         firmwareImportButton(for: .dis)

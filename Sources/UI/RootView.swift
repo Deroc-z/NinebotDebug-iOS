@@ -3,7 +3,7 @@ import UIKit
 
 enum MainTab: Hashable {
     case flash
-    case tuning
+    case tuning, tftSettings
     case settings
 }
 
@@ -91,6 +91,10 @@ struct RootView: View {
                 Label("调校", systemImage: "slider.horizontal.3")
             }
             .tag(MainTab.tuning)
+
+            TFTSettingsView(model: model)
+                .tabItem { Label("TFT 设置", systemImage: "display") }
+                .tag(MainTab.tftSettings)
 
             SettingsTabView(
                 model: model,

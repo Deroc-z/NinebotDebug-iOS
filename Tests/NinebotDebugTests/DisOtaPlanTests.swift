@@ -44,14 +44,14 @@ final class DisOtaPlanTests: XCTestCase {
                 ]
                 for (profile, serial) in choices {
                     let plan = try XCTUnwrap(DisOtaPlan(firmware: firmware, profile: profile, serial: serial,
-                                                       payloadLimit: limit, withoutResponse: true))
+                                                       payloadLimit: limit, withoutResponse: true, fastRequested: true))
                     XCTAssertTrue(plan.locked)
                     XCTAssertFalse(plan.fast)
                     XCTAssertEqual(plan.packetCount, 811)
                     checkPackets(plan, firmware: firmware)
                 }
                 let other = try XCTUnwrap(DisOtaPlan(firmware: firmware, profile: .fz3_110, serial: "36DB0000001234",
-                                                     payloadLimit: limit, withoutResponse: true))
+                                                     payloadLimit: limit, withoutResponse: true, fastRequested: true))
                 XCTAssertFalse(other.locked)
                 XCTAssertEqual(other.fast, mtu >= 240)
                 XCTAssertEqual(other.packetCount, mtu >= 240 ? 481 : 811)
@@ -72,11 +72,19 @@ final class DisOtaPlanTests: XCTestCase {
         XCTAssertEqual(joined.dropFirst(firmware.count), Data(repeating: 0, count: plan.fast ? 0 : 120))
     }
 
+    func testDefaultEvenWithLargeMTU() throws {
+        let data = Data(repeating: 7, count: 448)
+        let plan = try XCTUnwrap(DisOtaPlan(firmware: data, profile: .mmax2, serial: nil, payloadLimit: 499, withoutResponse: true))
+        XCTAssertFalse(plan.fast)
+        XCTAssertEqual(plan.packetCount, 4)
+        XCTAssertEqual(plan.acknowledgedBytes(3), 384)
+    }
+
     func testWriteLimitAndResponseModeStillRestrictPackets() throws {
         let data = Data(repeating: 1, count: 256)
         XCTAssertNil(DisOtaPlan(firmware: data, profile: .f90m, serial: nil, payloadLimit: 127, withoutResponse: true))
         let plan = try XCTUnwrap(DisOtaPlan(firmware: data, profile: .mmax2, serial: nil,
-                                           payloadLimit: 512, withoutResponse: false))
+                                           payloadLimit: 512, withoutResponse: false, fastRequested: true))
         XCTAssertFalse(plan.fast)
         XCTAssertFalse(plan.locked)
         XCTAssertEqual(plan.packetCount, 2)

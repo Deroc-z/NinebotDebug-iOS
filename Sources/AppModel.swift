@@ -266,6 +266,8 @@ final class AppModel: ObservableObject {
 
     // 扫描
     @Published var hits: [ScanHit] = []
+    @Published var fastDISRequested = false
+    var disStandardOnly: Bool { profile == .f90m || VehicleModelCatalog.isF90mSerial(identity?.serial) }
     @Published var scanning = false
     @Published var nameOverride = ""
     @Published var showScanSheet = false
@@ -295,6 +297,7 @@ final class AppModel: ObservableObject {
     @Published var profile: FirmwareProfile = .untested {
         didSet {
             guard profile != oldValue else { return }
+            fastDISRequested = false
             cancelHotspotPreparation()
             writeRequestID = UUID()
             stopPowerPolling()
@@ -425,7 +428,7 @@ final class AppModel: ObservableObject {
         client.onScanFinished = { [weak self] in
             guard let self else { return }
             self.scanning = false
-            if self.connectedDeviceID == nil, !self.hits.isEmpty { self.showScanSheet = true }
+            // The sheet is presented at scan start. Respect a dismissal during scanning.
         }
         client.onBluetoothState = { [weak self] state in
             self?.bluetoothState = state
@@ -453,7 +456,8 @@ final class AppModel: ObservableObject {
     }
 
     func startScan(unfiltered: Bool? = nil) {
-        guard !busy, !scanning else { return }
+        guard isOperationIdle, !scanning else { return }
+        showScanSheet = true
         cancelPostFlash(clear: true)
         let unfiltered = unfiltered ?? UserDefaults.standard.bool(forKey: "ninebot.scanUnfiltered")
         scanning = true
@@ -523,6 +527,7 @@ final class AppModel: ObservableObject {
     }
 
     private func resetConnection() {
+        fastDISRequested = false
         cancelHotspotPreparation()
         sessionTask?.cancel()
         sessionTask = nil
@@ -555,6 +560,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handleIdentity(_ identity: VehicleIdentity) {
+        fastDISRequested = false
         self.identity = identity
         connected = true
         hasSavedKey = connectedDeviceID.flatMap { keyStore.load(for: $0) } != nil
@@ -1188,6 +1194,7 @@ final class AppModel: ObservableObject {
     private struct WriteSelection: Equatable {
         let requestID: UUID
         let entry: FirmwareEntry?
+        let fastDIS: Bool
         let protection: WriteBatteryProtection
         let profile: FirmwareProfile
         let deviceID: UUID?
@@ -1204,7 +1211,7 @@ final class AppModel: ObservableObject {
         case .customTFT: custom = customTFT
         default: custom = nil
         }
-        return WriteSelection(requestID: writeRequestID, entry: requestedEntry, protection: batteryProtection, profile: profile,
+        return WriteSelection(requestID: writeRequestID, entry: requestedEntry, fastDIS: !kind.isTFT && !disStandardOnly && fastDISRequested, protection: batteryProtection, profile: profile,
                               deviceID: connectedDeviceID, connectionGeneration: connectionGeneration,
                               serial: identity?.serial,
                               customName: custom?.name, customData: custom?.data)
@@ -1295,6 +1302,9 @@ final class AppModel: ObservableObject {
                 guard file.f2zLighting != nil, file.containerChecked, file.size == 430_160 else {
                     return "灯效包未通过校验，请重新生成。"
                 }
+            }
+            if file.isMzMixGearPair {
+                return canUseMzMixControls ? nil : "该配套包仅限 MZMIX2024（0WDA）。"
             }
             if file.isMzMixTheme {
                 guard kind.isTFT else { return "所选文件为 TFT 主题，不能写入 DIS。" }
@@ -1488,6 +1498,7 @@ final class AppModel: ObservableObject {
                 if let reason = writeRestriction(kind, entry: selection.entry) { throw BLEError.message(reason) }
             }
 
+            var gearBridgeTFT = false
             @MainActor func transmit(hotspot: TftWiFiInfo?) async throws {
                 try checkTarget()
                 ScreenAwake.reapplyIfNeeded()
@@ -1543,6 +1554,7 @@ final class AppModel: ObservableObject {
                 default: importedHash = nil
                 }
                 let hash = importedHash ?? sha256Hex(firmware)
+                gearBridgeTFT = kind.isTFT && FirmwareCatalog.isGearBridgeTFT(sha256: hash)
                 appendLog("[FW] \(firmwareTitle) size=\(firmware.count) sha256=\(hash.prefix(16))…")
                 let onTransferStart: @MainActor () -> Void = { [weak self] in
                     guard let self else { return }
@@ -1601,7 +1613,7 @@ final class AppModel: ObservableObject {
                                               onTransferStart: onTransferStart, onFinalizing: onFinalizing,
                                               onStage: onStage, onProgress: onProgress)
                 case nil:
-                    try await client.writeDIS(firmware: firmware, profile: selection.profile,
+                    try await client.writeDIS(firmware: firmware, profile: selection.profile, fastRequested: selection.fastDIS,
                                               expectedConnection: connection, onTransferStart: onTransferStart,
                                               onPlan: { [weak self] plan in
                                                   self?.disProgressPlan = plan
@@ -1662,6 +1674,9 @@ final class AppModel: ObservableObject {
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 status = "已发送重启请求，等待仪表重启。当前固件版本待核对。"
                 appendLog("===== 传输及校验完成，已发送重启请求 =====")
+                if gearBridgeTFT {
+                    alert = AlertState(title: "已请求 TFT 重启", message: "请等待仪表重新亮屏，再连接并认证。\n\n如需档位键联动，请在「刷机」中选择 MZMIX2024，写入 DIS v14 TFT R5 档位联动版。已安装配套 DIS 可跳过。请在车辆静止时测试升降档键。")
+                }
                 if displayRestore.schedule(after: writeSession, wasEnabled: restoreDisplay) {
                     appendLog("[F7] 刷写前表显修复已开启，同车重连并认证后将恢复")
                 }
@@ -2413,8 +2428,8 @@ enum WriteKind: String, Codable, CaseIterable {
         case .lightingFirmware: return "灯效固件 v7"
         case .lightingFirmwareV12: return "灯效固件 v12"
         case .lightingFirmwareV13: return "灯效固件 v13"
-        case .lightingFirmwareV14: return "DIS 菜单配套固件 v14 TFT R4"
-        case .mzMixPowerPanel: return "TFT 实用版 v19.4"
+        case .lightingFirmwareV14: return "DIS 菜单配套固件 v14 TFT R5"
+        case .mzMixPowerPanel: return "TFT 实用版 v20.2"
         case .tftEva01: return FirmwareCatalog.mzMixTftEva01.label
         case .tftEva02: return FirmwareCatalog.mzMixTftEva02.label
         case .tftChiren: return FirmwareCatalog.mzMixTftChiren.label
@@ -2514,7 +2529,7 @@ enum WriteKind: String, Codable, CaseIterable {
         case .lightingFirmwareV14:
             let asset = FirmwareCatalog.lightingFirmwareV14
             return Description(title: asset.label,
-                               message: "\(asset.fileName)\n\n仅适用于 MZMIX2024（0WDA）的 DIS v601。DIS v14 TFT R4 需配套 TFT v341 实用版 v19.4，车辆设置菜单才能正常通信。iOS 实车刷写待验证。")
+                               message: "\(asset.fileName)\n\n仅适用于 MZMIX2024（0WDA）的 DIS v601。DIS v14 TFT R5 需配套 TFT v341 实用版 v20.2，才能用档位键切换 TFT 菜单选项。iOS 实车刷写待验证。")
         case .tftEva01, .tftEva02, .tftChiren:
             guard let asset = bundledAsset(for: profile) else {
                 return Description(title: logTitle, message: "请先选择 MZMIX2024 方案。")
@@ -2524,7 +2539,7 @@ enum WriteKind: String, Codable, CaseIterable {
         case .mzMixPowerPanel:
             let asset = FirmwareCatalog.mzMixPowerPanel
             return Description(title: asset.label,
-                               message: "\(asset.fileName)\n\n请确认车辆为 MZMIX2024（0WDA），TFT 型号为 Z019CYX25E8C8297，原厂固件为 v341。TFT 实用版 v19.4 需配套 DIS v14 TFT R4，车辆设置菜单才能正常通信。实车兼容性待验证。")
+                               message: "\(asset.fileName)\n\n请确认车辆为 MZMIX2024（0WDA），TFT 型号为 Z019CYX25E8C8297，原厂固件为 v341。TFT 实用版 v20.2 需配套 DIS v14 TFT R5，才能用档位键切换 TFT 菜单选项。实车兼容性待验证。")
         case .disRescue:
             let asset = FirmwareCatalog.rescue(for: profile) ?? FirmwareCatalog.f2zRescue
             return Description(

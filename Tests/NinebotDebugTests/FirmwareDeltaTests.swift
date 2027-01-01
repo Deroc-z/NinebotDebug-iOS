@@ -34,8 +34,8 @@ final class FirmwareDeltaTests: XCTestCase {
             }
         }
         XCTAssertEqual(files.count, 39)
-        XCTAssertEqual(derived.count, 18)
-        XCTAssertTrue(derived.contains(FirmwareCatalog.lightingFirmwareV14.fileName))
+        XCTAssertEqual(derived.count, 17)
+        XCTAssertFalse(derived.contains(FirmwareCatalog.lightingFirmwareV14.fileName))
         XCTAssertTrue(derived.contains(FirmwareCatalog.vzmixSpeed.fileName))
         XCTAssertTrue(derived.contains(FirmwareCatalog.mz1Speed.fileName))
     }
@@ -56,12 +56,33 @@ final class FirmwareDeltaTests: XCTestCase {
         XCTAssertTrue(FirmwareCatalog.mz1Speed.label.contains("解速 + KW"))
     }
 
-    func testMenuPairMatchesAndroid291() throws {
+    func testMenuPairMatchesAndroid293() throws {
         let dis = try FirmwareCatalog.load(FirmwareCatalog.lightingFirmwareV14)
         let tft = try FirmwareCatalog.load(FirmwareCatalog.mzMixPowerPanel)
-        XCTAssertEqual(sha256Hex(dis), "77c36de59ecd2dcea6e660bf70fddbd4611982922536879fa5ba96feeff4fd5c")
-        XCTAssertEqual(sha256Hex(tft), "3fe2124b494fe8e9a001c9b6fc512995f04c1e97057f73c4704e0db46cd1bed0")
-        XCTAssertNil(FirmwareCatalog.readBundled("TFT_Z019CYX25E8C8297_v341_practical_v19_4_blueEncrypt.fw"))
+        XCTAssertEqual(sha256Hex(dis), "d1d5a17734b53d4a38e77e3d46d79dac049e7cc15a127676b6bbc0bbe0b7725a")
+        XCTAssertEqual(sha256Hex(tft), "e3f5cb65efc22223859f8566849176151cc1e02caa570a92d02c31d95482faa2")
+        XCTAssertNil(FirmwareDeltas.base(for: FirmwareCatalog.lightingFirmwareV14.bundledFileName))
+        XCTAssertNil(FirmwareCatalog.readBundled("TFT_Z019CYX25E8C8297_v341_practical_v20_2_gear_bridge_blueEncrypt.fw"))
+        let plainTFT = try NinebotTEA().decrypt(tft)
+        XCTAssertEqual(sha256Hex(plainTFT), "37317a598933df9988132a7b7dee5d8a2dc9ed7795d104299125896fea8d5afe")
+        XCTAssertTrue(FirmwareCatalog.isGearBridgeTFT(sha256: sha256Hex(plainTFT)))
+        XCTAssertTrue(FirmwareCatalog.isGearBridgeTFT(sha256: sha256Hex(tft)))
+        XCTAssertFalse(FirmwareCatalog.isGearBridgeTFT(sha256: sha256Hex(dis)))
+    }
+
+    func testSavedMenuPairRetainsBoardChecksAcrossRevisions() throws {
+        for (isTFT, hash) in [
+            (true, "3fe2124b494fe8e9a001c9b6fc512995f04c1e97057f73c4704e0db46cd1bed0"),
+            (false, "77c36de59ecd2dcea6e660bf70fddbd4611982922536879fa5ba96feeff4fd5c"),
+            (true, FirmwareCatalog.mzMixPowerPanel.sha256),
+            (false, FirmwareCatalog.lightingFirmwareV14.sha256)
+        ] {
+            let saved = CustomFirmware(name: "renamed.bin", data: Data(), sha256: hash, knownLabel: nil, containerChecked: true)
+            XCTAssertTrue(saved.isMzMixGearPair)
+            XCTAssertNotNil(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: isTFT))
+            XCTAssertThrowsError(try FirmwareCatalog.externalFirmwareLabel(sha256: hash, isTFT: !isTFT))
+            XCTAssertEqual(FirmwareCatalog.isGearBridgeTFT(sha256: hash), hash == FirmwareCatalog.mzMixPowerPanel.sha256)
+        }
     }
 
     func testMissingBaseCannotProduceAUsableImage() {

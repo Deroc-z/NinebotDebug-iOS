@@ -955,9 +955,58 @@ final class VehicleBLEClient: NSObject {
         return nil
     }
 
+    func stopWallpaperOnBackground(_ session: VehicleSession) {
+        queue.async {
+            guard self.connectionID == session.generation, self.peripheral?.identifier == session.deviceID,
+                  !self.busy, !self.writeQueue.isEmpty || self.writeInFlight else { return }
+            self.fail("换图时应用进入后台，已停止发送并断开连接")
+        }
+    }
+
+    // DIS v14 TFT R5 tunnel. Unacknowledged DATA is legal only inside a
+    // negotiated window. Never carry a request over a reconnection.
+    func sendWallpaper(_ request: TFTServiceRequest, session: VehicleSession) async throws -> Data {
+        try Task.checkCancellation()
+        let frame = try request.tunnel()
+        try await runOnQueue {
+            try self.requireDiagnosticSession(session)
+            guard !self.busy, self.pending == nil, let peer = self.peripheral, let tx = self.txCharacteristic else {
+                throw BLEError.message("车辆连接忙或已断开")
+            }
+            let mode: CBCharacteristicWriteType = tx.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+            guard peer.maximumWriteValueLength(for: .withoutResponse) >= 157,
+                  peer.maximumWriteValueLength(for: mode) >= frame.count + Self.encryptedFrameOverhead - 7 else {
+                throw BLEError.message("当前蓝牙单包容量不足，无法换图")
+            }
+            if request.responseLength < 0 {
+                guard request.command == 0x77 else { throw BLEError.message("背景图控制请求必须等待回执") }
+                try self.sendEncryptedNoWait(frame)
+            }
+        }
+        if request.responseLength < 0 {
+            // Bound unacknowledged writes even when the peripheral stops accepting data.
+            let deadline = ProcessInfo.processInfo.systemUptime + 4
+            while try await runOnQueue({
+                try self.requireDiagnosticSession(session)
+                guard !self.writeQueue.isEmpty || self.writeInFlight else { return false }
+                guard ProcessInfo.processInfo.systemUptime < deadline else {
+                    self.fail("背景图发送超时，已断开连接")
+                    throw BLEError.message("仪表未能接收背景图数据")
+                }
+                return true
+            }) {
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            return Data()
+        }
+        let reply = try await sendDiagnostic(frame, session: session, timeout: 5, matches: request.acceptsTunnel)
+        return Data(reply.dropFirst(11))
+    }
+
     func writeDIS(
         firmware: Data,
         profile: FirmwareProfile,
+        fastRequested: Bool = false,
         expectedConnection: UUID,
         onTransferStart: @escaping @MainActor () -> Void = {},
         onPlan: @escaping @MainActor (DisOtaPlan) -> Void = { _ in },
@@ -980,7 +1029,7 @@ final class VehicleBLEClient: NSObject {
             let writeLimit = peripheral.maximumWriteValueLength(for: writeType)
             guard let plan = DisOtaPlan(
                 firmware: firmware, profile: profile, serial: self.identity?.serial,
-                payloadLimit: writeLimit - Self.encryptedFrameOverhead, withoutResponse: writeType == .withoutResponse
+                payloadLimit: writeLimit - Self.encryptedFrameOverhead, withoutResponse: writeType == .withoutResponse, fastRequested: fastRequested
             ) else {
                 throw BLEError.message("当前蓝牙连接无法发送 128 字节 DIS 固件分包")
             }
@@ -994,7 +1043,7 @@ final class VehicleBLEClient: NSObject {
         let packetCount = plan.packetCount
         onStage("DIS OTA：\(plan.mode)，IAP BEGIN，size=\(firmware.count)，packets=\(packetCount)")
 
-        let begin = try await sendBoardIapAndWait(
+        let begin = try await sendDISWithRetry(onStage: onStage,
             board: Self.disBoardId, command: Self.cmdIapBegin, index: 0,
             data: Data.le32(firmwareSize),
             timeout: 3, stage: "DIS IAP BEGIN", minimumAckIndex: -1, expectedConnection: connection
@@ -1005,10 +1054,11 @@ final class VehicleBLEClient: NSObject {
         var retry = 0
         var packetIndex = 0
         while packetIndex < packetCount {
-            let response = try await sendBoardIapAndWait(
+            let chunk = plan.packet(packetIndex)
+            let response = try await sendDISWithRetry(onStage: onStage,
                 board: Self.disBoardId, command: Self.cmdIapWrite, index: packetIndex & 0xFF,
-                data: plan.packet(packetIndex), timeout: 5,
-                stage: "DIS IAP WRITE \(packetIndex + 1)", minimumAckIndex: -1, expectedConnection: connection
+                data: chunk, timeout: 5,
+                stage: "DIS IAP WRITE \(packetIndex + 1)/\(packetCount) offset=0x\(String(plan.acknowledgedBytes(packetIndex), radix: 16)) len=\(chunk.count)", minimumAckIndex: -1, expectedConnection: connection
             )
             let status = response.u8(6)
             if status == 5 && retry < 3 {
@@ -1026,7 +1076,7 @@ final class VehicleBLEClient: NSObject {
         }
 
         onStage(String(format: "DIS 分包完成，发送 IAP CRC 0x%08X", checksum))
-        let crcReply = try await sendBoardIapAndWait(
+        let crcReply = try await sendDISWithRetry(onStage: onStage,
             board: Self.disBoardId, command: Self.cmdIapCrc, index: 0,
             data: Data.le32(checksum), timeout: 5, stage: "DIS IAP CRC", minimumAckIndex: -1,
             expectedConnection: connection
@@ -1212,9 +1262,32 @@ final class VehicleBLEClient: NSObject {
 
     // MARK: - 帧
 
+    private struct DISResponseTimeout: Error {}
+
+    // Only a missing DIS response can be retried. An explicit negative
+    // acknowledgement, cancellation or a changed session ends this attempt.
+    private func sendDISWithRetry(
+        onStage: (String) -> Void, board: Int, command: Int, index: Int, data: Data,
+        timeout: TimeInterval, stage: String, minimumAckIndex: Int, expectedConnection: UUID
+    ) async throws -> Data {
+        for attempt in 1...5 {
+            try Task.checkCancellation()
+            do {
+                return try await sendBoardIapAndWait(board: board, command: command, index: index, data: data,
+                    timeout: timeout, stage: stage, minimumAckIndex: minimumAckIndex,
+                    expectedConnection: expectedConnection, retryDIS: true)
+            } catch is DISResponseTimeout {
+                guard attempt < 5 else { throw BLEError.message("\(stage) 5 次尝试均未收到确认，已停止写入") }
+                onStage("\(stage) 未确认，保持连接重试 \(attempt + 1)/5")
+                try await Task.sleep(nanoseconds: 120_000_000)
+            }
+        }
+        throw BLEError.message("DIS 重试次数异常")
+    }
+
     private func sendBoardIapAndWait(
         board: Int, command: Int, index: Int, data: Data,
-        timeout: TimeInterval, stage: String, minimumAckIndex: Int, expectedConnection: UUID
+        timeout: TimeInterval, stage: String, minimumAckIndex: Int, expectedConnection: UUID, retryDIS: Bool = false
     ) async throws -> Data {
         do {
             return try await performRequest(
@@ -1226,13 +1299,16 @@ final class VehicleBLEClient: NSObject {
                         && frame.u8(4) == Self.protocolBtId
                         && (Self.cmdIapBegin...11).contains(frame.u8(5))
                         && Self.isMatchingIapAck(frame, minimumAckIndex: minimumAckIndex)
-                }
+                },
+                teardownOnTimeout: !retryDIS, reportTimeoutStatus: false, disResponseTimeout: retryDIS
             ) {
                 try self.requireFirmwareConnection(expectedConnection)
                 try self.sendEncryptedRequest(
                     Self.buildBoardPlainFrame(board: board, command: command, index: index, data: data)
                 )
             }
+        } catch is DISResponseTimeout {
+            throw DISResponseTimeout()
         } catch {
             throw BLEError.message("\(stage) 失败：\(error.localizedDescription)")
         }
@@ -1297,6 +1373,7 @@ final class VehicleBLEClient: NSObject {
         teardownOnTimeout: Bool = true,
         reportTimeoutStatus: Bool = true,
         logTraffic: Bool = true,
+        disResponseTimeout: Bool = false,
         send: @escaping () throws -> Void
     ) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
@@ -1313,7 +1390,12 @@ final class VehicleBLEClient: NSObject {
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, let current = self.pending, current.id == requestID else { return }
                     self.pending = nil
-                    if teardownOnTimeout {
+                    if !self.writeQueue.isEmpty || self.writeInFlight {
+                        continuation.resume(throwing: BLEError.message("蓝牙数据尚未发完，已停止本次操作"))
+                        self.fail("蓝牙发送超时，已断开连接")
+                    } else if disResponseTimeout {
+                        continuation.resume(throwing: DISResponseTimeout())
+                    } else if teardownOnTimeout {
                         continuation.resume(throwing: BLEError.message("车辆响应超时；连接已停止以确保状态确定"))
                         self.fail("车辆响应超时，已断开连接")
                     } else {
@@ -1693,7 +1775,8 @@ extension VehicleBLEClient: CBCentralManagerDelegate, CBPeripheralDelegate {
             }
         }
         if let error {
-            emitStatus("写入失败：\(error.localizedDescription)")
+            fail("写入失败：\(error.localizedDescription)")
+            return
         }
         pumpWrites()
     }

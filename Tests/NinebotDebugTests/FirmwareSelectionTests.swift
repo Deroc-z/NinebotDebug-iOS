@@ -820,8 +820,8 @@ final class FirmwareSelectionTests: XCTestCase {
     func testMzMixPairedFirmwarePromptsListBothVersions() {
         for kind in [WriteKind.lightingFirmwareV14, .mzMixPowerPanel] {
             let message = kind.describe(profile: .mzmix2024, customDIS: nil, customTFT: nil).message
-            XCTAssertTrue(message.contains("v14 TFT R4"))
-            XCTAssertTrue(message.contains("v19.4"))
+            XCTAssertTrue(message.contains("v14 TFT R5"))
+            XCTAssertTrue(message.contains("v20.2"))
         }
     }
 

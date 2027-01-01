@@ -18,12 +18,12 @@ struct DisOtaPlan {
     }
 
     /// payloadLimit 已扣除协议开销。只有无应答写入的限额代表单个 ATT 包容量。
-    init?(firmware: Data, profile: FirmwareProfile, serial: String?, payloadLimit: Int, withoutResponse: Bool) {
+    init?(firmware: Data, profile: FirmwareProfile, serial: String?, payloadLimit: Int, withoutResponse: Bool, fastRequested: Bool = false) {
         guard !firmware.isEmpty, payloadLimit >= Self.standardLength else { return nil }
         self.firmware = firmware
         // F90M 要求每 1024 字节都有分包边界。手选共用方案或车辆身份匹配均锁定。
         locked = profile == .f90m || VehicleModelCatalog.isF90mSerial(serial)
-        fast = !locked && withoutResponse && payloadLimit >= Self.fastLength
+        fast = fastRequested && !locked && withoutResponse && payloadLimit >= Self.fastLength
         let limit = fast ? Self.fastLength : Self.standardLength
         var ranges: [Range<Int>] = []
         var offset = 0

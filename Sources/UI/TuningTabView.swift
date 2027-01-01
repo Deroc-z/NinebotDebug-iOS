@@ -58,6 +58,12 @@ struct TuningTabView: View {
                         lightSection.disabled(!model.canUseMzMixControls)
                         throttleLightSection.disabled(!model.canUseMzMixControls)
                         extraLightingSection.disabled(!model.canUseMzMixControls)
+                        NavigationLink {
+                            TFTWallpaperView(model: model, link: nil)
+                        } label: {
+                            Label("TFT 首页背景", systemImage: "photo")
+                        }
+                        .disabled(!model.canUseMzMixControls || !model.isOperationIdle)
                     } header: {
                         Text("MZMIX 灯光与表显")
                     } footer: {

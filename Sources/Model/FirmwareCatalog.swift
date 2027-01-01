@@ -101,6 +101,10 @@ struct CustomFirmware {
         containerChecked ? "容器校验和通过" : "文件长度未按 8 字节对齐，无法校验容器。文件可能不完整，请先核对来源和哈希。"
     }
 
+    var isMzMixGearPair: Bool {
+        FirmwareCatalog.mzMixPairInfo(sha256: sha256) != nil
+    }
+
     var isMzMixTheme: Bool {
         isV341Theme || FirmwareCatalog.mzMixThemes.contains { $0.sha256 == sha256 }
     }
@@ -265,19 +269,38 @@ enum FirmwareCatalog {
     )
 
     static let lightingFirmwareV14 = FirmwareAsset(
-        fileName: "DIS_v601_v4_Lighting_BLE_v14_Settings_TFT_R4_blueEncrypt.bin",
-        sha256: "77c36de59ecd2dcea6e660bf70fddbd4611982922536879fa5ba96feeff4fd5c",
-        storage: .plainDIS(sha256: "4a15bcbc9deaf585941c1e9549d778d81f8f53532e4b2418e7539b7cd3e01fce"),
-        size: 392_968, label: "DIS 菜单配套固件 v14 TFT R4（DIS v601）", thirdParty: false
+        fileName: "DIS_v601_v14_TFT_R5_gear_bridge_blueEncrypt.bin",
+        sha256: "d1d5a17734b53d4a38e77e3d46d79dac049e7cc15a127676b6bbc0bbe0b7725a",
+        storage: .plainDIS(sha256: "874328cd574cbef992244e2d1a88d8ef363812add7b1b22e0dac4c73216a0646"),
+        size: 393_224, label: "DIS v14 TFT R5 档位联动版（DIS v601）", thirdParty: false
     )
 
     static let mzMixPowerPanel = FirmwareAsset(
-        fileName: "TFT_Z019CYX25E8C8297_v341_practical_v19_4_blueEncrypt.bin",
-        sha256: "3fe2124b494fe8e9a001c9b6fc512995f04c1e97057f73c4704e0db46cd1bed0",
+        fileName: "TFT_Z019CYX25E8C8297_v341_practical_v20_2_gear_bridge_blueEncrypt.bin",
+        sha256: "e3f5cb65efc22223859f8566849176151cc1e02caa570a92d02c31d95482faa2",
         storage: .encryptedTFT,
-        size: 1_812_784, label: "TFT v341 实用版 v19.4（配套 DIS v14 TFT R4）", thirdParty: false,
+        size: 1_841_544, label: "TFT v20.2 档位联动版（TFT v341，配套 DIS v14 TFT R5）", thirdParty: false,
         tftVersion: "341"
     )
+
+    // A previous revision is no longer listed in the live catalog. Keep its
+    // board and model restrictions when a rider reimports a saved BIN.
+    static func isGearBridgeTFT(sha256: String) -> Bool {
+        sha256 == mzMixPowerPanel.sha256 ||
+            sha256 == "37317a598933df9988132a7b7dee5d8a2dc9ed7795d104299125896fea8d5afe"
+    }
+
+    fileprivate static func mzMixPairInfo(sha256: String) -> (isTFT: Bool, label: String)? {
+        if isGearBridgeTFT(sha256: sha256) { return (true, mzMixPowerPanel.label) }
+        if sha256 == lightingFirmwareV14.sha256 { return (false, lightingFirmwareV14.label) }
+        switch sha256 {
+        case "77c36de59ecd2dcea6e660bf70fddbd4611982922536879fa5ba96feeff4fd5c":
+            return (false, "DIS 菜单配套固件 v14 TFT R4（DIS v601）")
+        case "3fe2124b494fe8e9a001c9b6fc512995f04c1e97057f73c4704e0db46cd1bed0":
+            return (true, "TFT v341 实用版 v19.4（配套 DIS v14 TFT R4）")
+        default: return nil
+        }
+    }
 
     static let mzMixTftEva01 = FirmwareAsset(
         fileName: "TFT_MZMIX24_v341_Unit02_EVA01_Menu18_NOS_blueEncrypt.bin",
@@ -1137,6 +1160,10 @@ enum FirmwareCatalog {
         }
         if !isTFT && (sha256 == mmax2TftStock.sha256 || sha256 == mmax2TftCardToggle262.sha256) {
             throw BLEError.message("这是 MMAX2 110P 的 TFT v2.6.2 固件，请从自定义 TFT 入口选择。")
+        }
+        if let pair = mzMixPairInfo(sha256: sha256) {
+            guard pair.isTFT == isTFT else { throw BLEError.message("MZMIX2024 菜单配套固件与所选板型不符。") }
+            return pair.label
         }
         let assets = isTFT ? knownTFTAssets : knownDISAssets
         return assets.first { $0.sha256 == sha256 }?.label
