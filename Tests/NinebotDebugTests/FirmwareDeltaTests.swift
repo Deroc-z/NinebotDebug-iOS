@@ -33,7 +33,7 @@ final class FirmwareDeltaTests: XCTestCase {
                 XCTAssertEqual(sha256Hex(data), asset.sha256, asset.fileName)
             }
         }
-        XCTAssertEqual(files.count, 39)
+        XCTAssertEqual(files.count, 41)
         XCTAssertEqual(derived.count, 17)
         XCTAssertFalse(derived.contains(FirmwareCatalog.lightingFirmwareV14.fileName))
         XCTAssertTrue(derived.contains(FirmwareCatalog.vzmixSpeed.fileName))

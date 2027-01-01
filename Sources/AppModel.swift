@@ -2556,6 +2556,8 @@ enum WriteKind: String, Codable, CaseIterable {
                 validation = "\n\n" + FirmwareCatalog.mmax2TftStockNote
             case .fz3_110, .fz330:
                 validation = "\n\n文件与 MZ3 30 原厂 v607 的 SHA-256 一致，\(profile.rawValue) 尚未实车刷写验证。"
+            case .fz1_60:
+                validation = "\n\n文件与 MZMIX2024 原厂 TFT v341 逐字节一致（Z019CYX25E8C8297），Fz1 60 尚未实车刷写验证。"
             case .mzmax2025:
                 validation = "\n\n原厂 TFT 与 MZ3 30 v607 共用载荷。\(profile.manualFirmwareWriteNote ?? "")"
             default:

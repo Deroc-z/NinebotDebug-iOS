@@ -81,7 +81,7 @@ struct PostFlashTarget {
         case .vzmix: expected = 0x0327
         case .mz1_30: expected = 0x0204
         // NZMIX 的文件名 v314 和说明 1.3.14 不一致。其他包没有明确的寄存器版本。
-        case .nzmix, .fz330, .mz3_30, .mmax110mk2: expected = nil
+        case .nzmix, .fz330, .mz3_30, .mmax110mk2, .fz1_60: expected = nil
         }
     }
 

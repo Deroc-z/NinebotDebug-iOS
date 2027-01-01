@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15613,
+  "generation": 15614,
   "entries": [
     {
       "version": "601",
@@ -866,6 +866,44 @@
       "size": 430156,
       "thirdParty": false,
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853",
+      "history": false
+    },
+    {
+      "profile": "Fz1 60",
+      "kind": "disStock",
+      "version": "15.17.7831",
+      "label": "Fz1 60 DIS 0F11 原厂",
+      "file": "FZ1_60_DIS_0F11_stock.bin",
+      "sha256": "0119bf56ab65d46d0188e8b554dfb50e27a369e93326cf4f43dd838320483481",
+      "plainSHA256": "2100bb6549de2c4f594f529dab8c7969bd9d9b5d93951d590ea656aae9f35a21",
+      "size": 386120,
+      "thirdParty": false,
+      "revision": "08ea6873b725896ebf42392e6671ac2f1266419c",
+      "history": false
+    },
+    {
+      "profile": "Fz1 60",
+      "kind": "disSpeed",
+      "version": "15.17.7831",
+      "label": "Fz1 60 DIS 0F11 速度+功率解锁",
+      "file": "FZ1_60_DIS_0F11_speed.bin",
+      "sha256": "28f8547eb0270684c2c4d18653716a18ab739a8355b2d989ef15dac56a7d4ab1",
+      "plainSHA256": "d30d24150b065e8428cfcf5c2e2f15289c979c2cf5ef59a823679aef68b92f48",
+      "size": 386120,
+      "thirdParty": false,
+      "revision": "08ea6873b725896ebf42392e6671ac2f1266419c",
+      "history": false
+    },
+    {
+      "profile": "Fz1 60",
+      "kind": "tftStock",
+      "version": "341",
+      "label": "Fz1 60 原厂 TFT v341",
+      "file": "TFT_Z019CYX25E8C8297_v341_blueEncrypt.bin",
+      "sha256": "6610f143cc2c11b0ede7815db923e775f0751aea42653995b7eb063c02583bfa",
+      "size": 1791280,
+      "thirdParty": false,
+      "revision": "08ea6873b725896ebf42392e6671ac2f1266419c",
       "history": false
     }
   ]

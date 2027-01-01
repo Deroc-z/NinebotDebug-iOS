@@ -8,6 +8,7 @@ enum FirmwareProfile: String, CaseIterable, Identifiable {
     case mz3_30 = "MZ3 30"
     case fz3_110 = "Fz3 110"
     case fz330 = "FZ330"
+    case fz1_60 = "Fz1 60"
     case cz90 = "Cz90"
     case mmax2 = "Mmax2 110P"
     case mmax110mk2 = "MMAX110 Mk2"
@@ -38,6 +39,7 @@ enum FirmwareProfile: String, CaseIterable, Identifiable {
         case .mz3_30: return "Mz3 30 v2.37.8412"
         case .fz3_110: return "Fz3 110 DIS v14.1.11"
         case .fz330: return "FZ330 DIS 61358"
+        case .fz1_60: return "Fz1 60 DIS 0F11"
         case .cz90: return "Cz90 DIS v1323"
         case .mmax2: return "Mmax2 110P v6.4.1"
         case .mmax110mk2: return "2VDA · DIS 原厂恢复"
@@ -74,6 +76,8 @@ enum FirmwareProfile: String, CaseIterable, Identifiable {
             return "原厂包和第三方速度固件均为 DIS v2.5.11，采用 128 字节标准分包。尚未验证 FZ110 的实车兼容性，请核对仪表板型号和固件版本。"
         case .vzmix, .mz1_30:
             return "\(subtitle) 的原厂恢复包和修改包均由第三方用户上传。请手动核对车型、仪表板型号和版本，实车兼容性待验证。"
+        case .fz1_60:
+            return "Fz1 60（26DA）DIS 0F11：原厂包由用户提供，iOS 实车刷写待验证；速度+功率解锁按同平台路径改写 3 处，已在 Android 端 Fz1 60 实车验证。TFT 原厂 v341 与 MZMIX2024 共用（逐字节一致），尚未在 Fz1 60 实车刷写验证。"
         default:
             return nil
         }
@@ -244,6 +248,22 @@ enum FirmwareCatalog {
         sha256: "911364703f9833233b3b25f21ce02428cae53942d85f029fe1f1bcb85bf0f7f0",
         storage: .plainDIS(sha256: "8e9ace1113f162046eda364522d64073965e8f18ae2acbc5de0815a2a5d2c99a"),
         size: 404_728, label: "FZ330 显示解速 v4", thirdParty: false
+    )
+
+    // MARK: Fz1 60（26DA，上游 PR #239）
+
+    static let fz160Stock = FirmwareAsset(
+        fileName: "FZ1_60_DIS_0F11_stock.bin",
+        sha256: "0119bf56ab65d46d0188e8b554dfb50e27a369e93326cf4f43dd838320483481",
+        storage: .plainDIS(sha256: "2100bb6549de2c4f594f529dab8c7969bd9d9b5d93951d590ea656aae9f35a21"),
+        size: 386_120, label: "Fz1 60 DIS 0F11 原厂", thirdParty: false
+    )
+
+    static let fz160Speed = FirmwareAsset(
+        fileName: "FZ1_60_DIS_0F11_speed.bin",
+        sha256: "28f8547eb0270684c2c4d18653716a18ab739a8355b2d989ef15dac56a7d4ab1",
+        storage: .plainDIS(sha256: "d30d24150b065e8428cfcf5c2e2f15289c979c2cf5ef59a823679aef68b92f48"),
+        size: 386_120, label: "Fz1 60 DIS 0F11 速度+功率解锁", thirdParty: false
     )
 
     /// 独立灯效固件 v7：仅用于 MZMIX2024 的 DIS v601，刷完才有 F2/F3 的灯光设置。
@@ -841,6 +861,7 @@ enum FirmwareCatalog {
         case .mz3_30: return mz3Original
         case .fz3_110: return fz3Stock
         case .fz330: return fz330Stock
+        case .fz1_60: return fz160Stock
         case .cz90: return cz90Stock
         case .mmax2: return mmax2Stock
         case .mmax110mk2: return mmax110mk2Stock
@@ -861,6 +882,7 @@ enum FirmwareCatalog {
         case .mz3_30: return mz3Speed
         case .fz3_110: return fz3Speed
         case .fz330: return fz330Speed
+        case .fz1_60: return fz160Speed
         case .cz90: return cz90Speed
         case .mmax2: return mmax2Speed
         case .mmax110mk2: return nil
@@ -884,7 +906,7 @@ enum FirmwareCatalog {
 
     static func tft(for profile: FirmwareProfile) -> FirmwareAsset? {
         switch profile {
-        case .mzmix2024, .untested: return tftStock
+        case .mzmix2024, .untested, .fz1_60: return tftStock
         case .f2z110: return f2zTft
         case .mmax2: return mmax2TftStock
         case .mzmax2025: return mzmax2025StockTft
@@ -897,6 +919,7 @@ enum FirmwareCatalog {
         switch profile {
         case .fz3_110: return "Fz3 110 原厂 TFT v607（v2.5.15）"
         case .fz330: return "FZ330 原厂 TFT v2.5.15"
+        case .fz1_60: return "Fz1 60 原厂 TFT v341"
         default: return tft(for: profile)?.label
         }
     }

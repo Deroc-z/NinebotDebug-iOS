@@ -6,7 +6,7 @@ final class BundledTFTTests: XCTestCase {
         let versions: [FirmwareProfile: [String]] = [
             .mmax2: ["2.6.2", "2.5.17"], .mzmix2024: ["341"], .untested: ["341"],
             .f2z110: ["342"], .mz3_30: ["607"], .mzmax2025: ["607"],
-            .fz3_110: ["607"], .fz330: ["2.5.15"]
+            .fz3_110: ["607"], .fz330: ["2.5.15"], .fz1_60: ["341"]
         ]
         for profile in FirmwareProfile.allCases {
             let groups = FirmwareCatalog.tftGroups(for: profile)
