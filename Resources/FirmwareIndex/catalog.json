@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generation": 15612,
+  "generation": 15613,
   "entries": [
     {
       "version": "601",
@@ -530,15 +530,15 @@
     },
     {
       "kind": "mmax2TftMarket8_262",
-      "size": 4116560,
-      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW159_G15612_Market8_QEMU.bin",
+      "size": 4137672,
+      "file": "MMAX2_110P_TFT_v2.6.2_card_toggle_RAW159_G15613_Market8_QEMU.bin",
       "version": "2.6.2",
       "profile": "Mmax2 110P",
       "thirdParty": true,
-      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15612，支持瓷序机械车速和芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，测试版）",
-      "sha256": "0f85908a9779c7a5cddfc2e39fb321f5fed6dacb3f31d881f10e0492a16339a4",
+      "label": "MMAX2 110P · TFT v2.6.2 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15613，J9，优化专用页面内存、文件管理和异常读数处理，仅 QEMU 验证，实车未验证，测试版）",
+      "sha256": "8dc8743fe8f3675adfcc1b182fa70ee19ecfda2f551faad8f5a106dd5350d57e",
       "history": false,
-      "revision": "29ccef5f24749f64afd860a8c7a4f0bf6130d4e7",
+      "revision": "82eb626375eb7de42883f031d70f200cb43d4ac1",
       "build": 159
     },
     {
@@ -566,16 +566,16 @@
       "revision": "e3cd7fc146bce2d2cb1d1029e96bee7d224ba853"
     },
     {
-      "size": 4150392,
+      "size": 4189176,
       "thirdParty": true,
-      "sha256": "55b25dca53bd1e078868298473ca97f5fee3c46448ec03fd727e84337d06a026",
+      "sha256": "d2cc6497b960ca1e9208ac638295475757413b0d987e79e7b6ae6819c33e1681",
       "kind": "mmax2TftMarket8_257",
-      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW159_G15612_Market8_QEMU.bin",
+      "file": "MMAX2_110P_TFT_v2.5.17_M3_95C_ref_card_toggle_RAW159_G15613_Market8_QEMU.bin",
       "profile": "Mmax2 110P",
-      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15612，支持瓷序机械车速和芳序七段车速，独立主表和充电页，实车未验证，主题设置页，智能续航，M3 95C 参考测试版）",
+      "label": "MMAX2 110P · TFT v2.5.17 · 八槽主题上传＋投屏小窗开关 · MKT2 RAW 真彩主表＋真彩子页（目录 15613，J9，优化专用页面内存、文件管理和异常读数处理，仅 QEMU 验证，实车未验证，M3 95C 参考测试版）",
       "version": "2.5.17",
       "history": true,
-      "revision": "29ccef5f24749f64afd860a8c7a4f0bf6130d4e7",
+      "revision": "82eb626375eb7de42883f031d70f200cb43d4ac1",
       "build": 159
     },
     {
